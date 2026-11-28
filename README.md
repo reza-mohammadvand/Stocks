@@ -4,20 +4,24 @@ Stock Market Watch is a Persian, right-to-left dashboard for analysing the Irani
 
 ## Current interface
 
-The dashboard has six main tabs:
+The dashboard has eight main tabs:
 
 - **Stocks**, the default first tab, reads immediately from SQLite and refreshes company, industry, and market-value data from TSETMC in the background.
 - **All Stocks** covers the complete TSETMC equity universe plus selected ETFs and serves finalized daily rows from SQLite.
 - **Watchlist** stores a persistent user-selected subset of symbols.
-- **Strategy** applies enabled screening rules to current or archived rows.
+- **Stock Strategy** applies enabled screening rules to current or archived rows.
+- **Option Strategy** shows a covered-call table with sortable columns and filters for symbols and days to expiry.
 - **Options** presents option-based market-expectation analysis.
 - **Markets** presents six intraday Tehran-market charts today and is structured to expand with currency, gold, silver, copper, and other cross-market data.
+- **Commodities** lists products and their related stock symbols, with latest available prices, dates, units, and source links.
 
 The former Market and Bull Spread views are no longer shown in the interface. Their data retrieval, processing logic, and endpoints remain in the project for future use.
 
 ## Features
 
 ### Options
+
+The Options and Option Strategy tabs share the same market-expectations response and 30-second refresh. The covered-call table uses call contracts from that response and shows a dash when a valid first bid is unavailable.
 
 - Retrieves live Market Watch and best-order data from TSETMC.
 - Detects option symbols and maps them to their underlying stocks.
@@ -95,7 +99,14 @@ The former Market and Bull Spread views are no longer shown in the interface. Th
   can open its saved daily history chart.
 - Limits line charts to the regular 09:00–12:30 Tehran stock-market session.
 - Supports on-demand refresh while preserving the previous in-memory dataset if a live refresh fails.
-- Automatically checks the Stocks, All Stocks, Watchlist, Strategy, Options, and Markets datasets every two minutes in the background, regardless of the active tab. All Stocks checks are database-only after that day's eligible close phase has been finalized.
+- Automatically checks the Stocks, All Stocks, Watchlist, Stock Strategy, and Markets datasets every two minutes in the background, regardless of the active tab. All Stocks checks are database-only after that day's eligible close phase has been finalized.
+
+### Commodities
+
+- Reads the commodity-to-symbol list from `data/commodity_catalog.json`.
+- Uses Iran Mercantile Exchange trade reports for the volume-weighted price on the latest available trade date. Other rows identify the price basis and provider individually.
+- Loads saved quotes from SQLite first. The dashboard server refreshes prices every hour, and the open dashboard reloads the commodity table on an hourly interval after the tab has been visited. The refresh button triggers an on-demand update. If a source fails, the last valid quote stays visible.
+- Shows numeric quotes and a source icon in a separate column. A dash in the price cell indicates that a numeric quote is unavailable, and the icon opens the product's reference page.
 
 ## Data endpoints
 
@@ -114,6 +125,7 @@ The former Market and Bull Spread views are no longer shown in the interface. Th
 | `/stock-strategy` | Evaluates enabled stock-strategy rules against current or latest saved rows and archived daily averages |
 | `/watch-market` | Cross-market price/money-flow overview plus six intraday Markets-tab charts; use `refresh=1` to force a live refresh |
 | `/watch-market/history` | Newest saved daily cross-market snapshots; accepts an optional `limit` |
+| `/commodities` | Commodity catalogue and saved quote cache; use `refresh=1` for an on-demand online refresh |
 | `/data` | Preserved data service for the former Market view |
 | `/spread-data` | Preserved Bull Call Spread data and calculations |
 

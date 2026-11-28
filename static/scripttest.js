@@ -203,6 +203,7 @@ let stockNotesCurrentItems = [];
 let stockNotesLoading = false;
 
 const DASHBOARD_AUTO_REFRESH_INTERVAL = 2 * 60_000;
+const COMMODITY_AUTO_REFRESH_INTERVAL = 60 * 60_000;
 const OPTION_AUTO_REFRESH_INTERVAL = 30_000;
 const STOCK_REFRESH_POLL_INTERVAL = 1_500;
 const STOCK_AUTO_REFRESH_INTERVAL = DASHBOARD_AUTO_REFRESH_INTERVAL;
@@ -4884,6 +4885,158 @@ function initializeExpectationAccordion(details, summary, content) {
     });
 }
 
+const coveredCallColumns = {
+    symbol: value => value || "—",
+    base: value => value || "—",
+    days: formatExpectationNumber,
+    optionPrice: formatExpectationNumber,
+    tradeValue: value => value === null ? "—" : formatExpectationNumber(value / 1_000_000, 2),
+    costPercent: formatExpectationPercent,
+    profitLimitPercent: formatExpectationPercent,
+    breakEven: formatExpectationNumber,
+    strategyProfit: formatExpectationNumber,
+    profitPercent: formatExpectationPercent
+};
+let coveredCallSort = { key: null, direction: null };
+let coveredCallLoadError = "";
+
+function buildCoveredCallRows(payload) {
+    const rows = [];
+    const positive = value => Number.isFinite(value) && value > 0;
+
+    // The shared response lists calls in bases/groups and puts separately.
+    for (const base of payload.bases || []) {
+        for (const group of base.groups || []) {
+            const tradingDays = group.trading_days_remaining;
+            const days = Number.isInteger(tradingDays) && tradingDays >= 0 ? tradingDays : null;
+            for (const option of group.options || []) {
+                const calendarDays = option.days_remaining ?? group.days_remaining;
+                if (!Number.isFinite(calendarDays) || calendarDays < 0) continue;
+                const basePrice = option.base_price;
+                const optionPrice = positive(option.best_buy_price) ? option.best_buy_price : null;
+                const breakEven = positive(basePrice) && optionPrice !== null
+                    ? basePrice - optionPrice
+                    : null;
+                const strategyProfit = breakEven !== null && positive(option.strike)
+                    ? option.strike - breakEven
+                    : null;
+                rows.push({
+                    symbol: option.symbol,
+                    base: base.base_symbol,
+                    days,
+                    optionPrice,
+                    tradeValue: Number.isFinite(option.trade_value) && option.trade_value >= 0
+                        ? option.trade_value
+                        : null,
+                    costPercent: positive(basePrice) && optionPrice !== null
+                        ? optionPrice / basePrice * 100
+                        : null,
+                    profitLimitPercent: positive(basePrice) && positive(option.strike)
+                        ? (option.strike / basePrice - 1) * 100
+                        : null,
+                    breakEven,
+                    strategyProfit,
+                    profitPercent: strategyProfit !== null && breakEven !== 0
+                        ? strategyProfit / breakEven * 100
+                        : null
+                });
+            }
+        }
+    }
+    return rows;
+}
+
+function compareCoveredCallRows(first, second) {
+    const { key, direction } = coveredCallSort;
+    const left = first[key];
+    const right = second[key];
+    if (left == null) return right == null ? 0 : 1;
+    if (right == null) return -1;
+
+    const comparison = typeof left === "number"
+        ? left - right
+        : left.localeCompare(right, "fa", { numeric: true, sensitivity: "base" });
+    return direction === "asc" ? comparison : -comparison;
+}
+
+function renderCoveredCallStrategy() {
+    if (!document.getElementById("option-strategy-tab")?.classList.contains("active")) return;
+
+    const wrapper = document.getElementById("covered-call-table-wrap");
+    const status = document.getElementById("covered-call-status");
+    if (!marketExpectationsData) {
+        wrapper.hidden = true;
+        status.textContent = coveredCallLoadError || "در حال دریافت داده‌های آپشن…";
+        return;
+    }
+
+    const baseQuery = normalizeDashboardSearch(document.getElementById("covered-call-base").value);
+    const optionQuery = normalizeDashboardSearch(document.getElementById("covered-call-option").value);
+    const minDays = document.getElementById("covered-call-min-days");
+    const maxDays = document.getElementById("covered-call-max-days");
+    const minTradeValue = document.getElementById("covered-call-min-trade-value");
+    const hasDaysFilter = minDays.value !== "" || maxDays.value !== "";
+    const minimum = minDays.value ? minDays.valueAsNumber : 0;
+    const maximum = maxDays.value ? maxDays.valueAsNumber : Infinity;
+    const minimumTradeValue = minTradeValue.value === ""
+        ? null : Math.round(minTradeValue.valueAsNumber * 1_000_000);
+    if (!minDays.validity.valid || !maxDays.validity.valid || minimum > maximum) {
+        wrapper.hidden = true;
+        status.textContent = "بازهٔ روزهای تا سررسید معتبر نیست.";
+        return;
+    }
+    if (!minTradeValue.validity.valid || (minimumTradeValue !== null && !Number.isSafeInteger(minimumTradeValue))) {
+        wrapper.hidden = true;
+        status.textContent = "حداقل ارزش معاملات معتبر نیست.";
+        return;
+    }
+
+    const rows = buildCoveredCallRows(marketExpectationsData).filter(row =>
+        normalizeDashboardSearch(row.base).includes(baseQuery)
+        && normalizeDashboardSearch(row.symbol).includes(optionQuery)
+        && (!hasDaysFilter || (row.days !== null && row.days >= minimum && row.days <= maximum))
+        && (minimumTradeValue === null || (row.tradeValue !== null && row.tradeValue >= minimumTradeValue))
+    );
+    if (coveredCallSort.key) rows.sort(compareCoveredCallRows);
+
+    const table = document.getElementById("covered-call-table");
+    const fragment = document.createDocumentFragment();
+    for (const row of rows) {
+        const tr = document.createElement("tr");
+        for (const [key, format] of Object.entries(coveredCallColumns)) {
+            tr.insertCell().textContent = format(row[key]);
+        }
+        fragment.append(tr);
+    }
+    table.tBodies[0].replaceChildren(fragment);
+    table.querySelectorAll("[data-covered-call-sort]").forEach(button => {
+        const active = button.dataset.coveredCallSort === coveredCallSort.key;
+        const direction = active ? coveredCallSort.direction : null;
+        button.closest("th").setAttribute(
+            "aria-sort", direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"
+        );
+        button.querySelector("span").textContent = direction === "asc" ? "▲" : direction === "desc" ? "▼" : "↕";
+    });
+    wrapper.hidden = rows.length === 0;
+    status.textContent = rows.length
+        ? `${formatExpectationNumber(rows.length)} قرارداد اختیار خرید`
+        : "قراردادی مطابق فیلتر پیدا نشد.";
+    if (coveredCallLoadError) status.textContent += " · آخرین دادهٔ موجود";
+}
+
+function initializeCoveredCallControls() {
+    document.getElementById("covered-call-filters")?.addEventListener("input", renderCoveredCallStrategy);
+    document.getElementById("covered-call-table")?.tHead.addEventListener("click", event => {
+        const button = event.target.closest("[data-covered-call-sort]");
+        if (!button) return;
+        const key = button.dataset.coveredCallSort;
+        if (key !== coveredCallSort.key) coveredCallSort = { key, direction: "desc" };
+        else if (coveredCallSort.direction === "desc") coveredCallSort.direction = "asc";
+        else coveredCallSort = { key: null, direction: null };
+        renderCoveredCallStrategy();
+    });
+}
+
 async function loadMarketExpectations(force = false) {
     if (marketExpectationsLoading || (marketExpectationsData && !force)) {
         return;
@@ -4893,6 +5046,7 @@ async function loadMarketExpectations(force = false) {
     const list = document.getElementById("expectations-list");
     const empty = document.getElementById("expectations-empty");
     const refreshButton = document.getElementById("refresh-expectations");
+    const coveredCallRefresh = document.getElementById("refresh-covered-call");
     const connection = document.getElementById("market-connection");
     const connectionTime = document.getElementById("market-connection-time");
     const hasRenderedData = Boolean(
@@ -4940,6 +5094,10 @@ async function loadMarketExpectations(force = false) {
         refreshButton.classList.add("is-refreshing");
         refreshButton.setAttribute("aria-busy", "true");
     }
+    if (coveredCallRefresh) {
+        coveredCallRefresh.disabled = true;
+        coveredCallRefresh.setAttribute("aria-busy", "true");
+    }
     if (connection) {
         connection.classList.remove("is-live", "has-error");
     }
@@ -4976,8 +5134,12 @@ async function loadMarketExpectations(force = false) {
         }
         renderMarketExpectations(result);
         marketExpectationsData = result;
+        coveredCallLoadError = "";
+        renderCoveredCallStrategy();
         if (loading) loading.hidden = true;
     } catch (error) {
+        coveredCallLoadError = error.message || "دریافت داده‌های آپشن ناموفق بود.";
+        renderCoveredCallStrategy();
         if (loading) {
             loading.hidden = hasRenderedData;
             if (!hasRenderedData) {
@@ -5001,6 +5163,10 @@ async function loadMarketExpectations(force = false) {
         if (refreshButton) {
             refreshButton.classList.remove("is-refreshing");
             refreshButton.removeAttribute("aria-busy");
+        }
+        if (coveredCallRefresh) {
+            coveredCallRefresh.disabled = false;
+            coveredCallRefresh.removeAttribute("aria-busy");
         }
     }
 }
@@ -6361,10 +6527,10 @@ function renderWatchMarketCharts() {
         );
 
     container.innerHTML = [
-        orderFlowCard,
+        priceRangeCard,
         orderSnapshotCard,
         breadthCard,
-        priceRangeCard,
+        orderFlowCard,
         moneyFlowCard,
         excitementCard
     ].join("");
@@ -6435,13 +6601,185 @@ function startWatchMarketAutoRefresh() {
     }, DASHBOARD_AUTO_REFRESH_INTERVAL);
 }
 
+let commodityData = null;
+let commodityRefreshRunning = false;
+let commodityRefreshTimer = null;
+const COMMODITY_SYMBOL_PREVIEW_LIMIT = 3;
+const commodityPriceFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 4 });
+const commodityDateFormatter = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+});
+
+function normalizeDashboardSearch(value) {
+    return normalizeSymbol(value).toLowerCase()
+        .replace(/[۰-۹]/g, digit => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
+        .replace(/[٠-٩]/g, digit => "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
+}
+
+function createCommoditySourceLink(item) {
+    const sourceUrl = [item.source_url, item.reference_url].find(
+        url => typeof url === "string" && /^https?:\/\//i.test(url)
+    );
+    if (!sourceUrl) return null;
+    const link = document.createElement("a");
+    link.className = "commodity-source-link";
+    link.href = sourceUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = item.source || "مرجع قیمت";
+    link.setAttribute("aria-label", `باز کردن منبع قیمت ${item.name}`);
+    link.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        + '<path d="M13 5h6v6M19 5l-8 8M10 5H5v14h14v-5"></path></svg>';
+    return link;
+}
+
+function createCommoditySymbol(symbol, tagName = "span") {
+    const tag = document.createElement(tagName);
+    tag.className = "commodity-symbol-tag";
+    tag.textContent = symbol;
+    return tag;
+}
+
+function showCommoditySymbols(item) {
+    const dialog = document.getElementById("commodity-symbols-dialog");
+    if (!dialog || dialog.open) return;
+    document.getElementById("commodity-symbols-title").textContent = item.name;
+    document.getElementById("commodity-symbols-list").replaceChildren(
+        ...item.symbols.map(symbol => createCommoditySymbol(symbol, "li"))
+    );
+    dialog.showModal();
+}
+
+function renderCommodityTable() {
+    const body = document.getElementById("commodity-table-body");
+    const input = document.getElementById("commodity-search");
+    const empty = document.getElementById("commodity-empty");
+    const rows = commodityData?.commodities;
+    if (!body || !empty || !rows) return;
+
+    const query = normalizeDashboardSearch(input?.value || "");
+    const filtered = rows.filter(row => !query || [row.name, ...row.symbols].some(
+        value => normalizeDashboardSearch(value).includes(query)
+    ));
+    const fragment = document.createDocumentFragment();
+    filtered.forEach(item => {
+        const row = document.createElement("tr");
+        const name = document.createElement("th");
+        name.scope = "row";
+        name.textContent = item.name;
+        row.append(name);
+
+        const price = row.insertCell();
+        price.className = "commodity-price";
+        if (Number.isFinite(item.price)) {
+            const value = document.createElement("strong");
+            value.textContent = commodityPriceFormatter.format(item.price);
+            const unit = document.createElement("small");
+            unit.textContent = item.unit;
+            price.append(value, unit);
+            if (item.is_stale) price.title = "آخرین قیمت ذخیره‌شده";
+        } else {
+            price.textContent = "—";
+            price.classList.add("commodity-unavailable");
+            price.setAttribute("aria-label", "قیمت دریافت نشده");
+        }
+
+        const date = row.insertCell();
+        date.className = "commodity-date";
+        date.textContent = item.market_date
+            ? commodityDateFormatter.format(new Date(item.market_date + "T12:00:00Z"))
+            : "—";
+
+        const symbols = row.insertCell();
+        symbols.className = "commodity-symbols";
+        const preview = document.createElement("div");
+        preview.className = "commodity-symbol-tags";
+        preview.append(
+            ...item.symbols.slice(0, COMMODITY_SYMBOL_PREVIEW_LIMIT).map(
+                symbol => createCommoditySymbol(symbol)
+            )
+        );
+        if (item.symbols.length > COMMODITY_SYMBOL_PREVIEW_LIMIT) {
+            const more = document.createElement("button");
+            more.type = "button";
+            more.className = "commodity-symbol-more";
+            more.textContent = "نمایش همه";
+            more.setAttribute("aria-label", `نمایش همهٔ نمادهای مرتبط با ${item.name}`);
+            more.setAttribute("aria-haspopup", "dialog");
+            more.setAttribute("aria-controls", "commodity-symbols-dialog");
+            more.addEventListener("click", () => showCommoditySymbols(item));
+            preview.append(more);
+        }
+        symbols.append(preview);
+
+        const source = row.insertCell();
+        source.className = "commodity-source";
+        const sourceLink = createCommoditySourceLink(item);
+        if (sourceLink) source.append(sourceLink);
+        else source.textContent = "—";
+
+        fragment.append(row);
+    });
+    body.replaceChildren(fragment);
+    empty.hidden = filtered.length !== 0;
+}
+
+async function loadCommodities({ manual = false } = {}) {
+    if (commodityRefreshRunning) return;
+    const button = document.getElementById("refresh-commodities");
+    const status = document.getElementById("commodity-status");
+    if (!button || !status) return;
+
+    const getPrices = async query => {
+        const response = await fetch("/commodities" + query, { cache: "no-store" });
+        if (!response.ok) throw new Error("دریافت قیمت‌ها ناموفق بود.");
+        const data = await response.json();
+        if (!Array.isArray(data.commodities)) throw new Error("فهرست کامودیتی‌ها نامعتبر است.");
+        commodityData = data;
+        renderCommodityTable();
+        const format = value => commodityPriceFormatter.format(value);
+        status.textContent = `${format(data.priced_count)} از ${format(data.commodities.length)} قلم دارای قیمت`;
+        return data;
+    };
+
+    window.clearTimeout(commodityRefreshTimer);
+    let nextDelay = COMMODITY_AUTO_REFRESH_INTERVAL;
+    commodityRefreshRunning = true;
+    button.disabled = true;
+    button.classList.toggle("is-refreshing", manual);
+    button.setAttribute("aria-busy", "true");
+    try {
+        if (!commodityData) await getPrices("");
+        const result = await getPrices(manual ? "?refresh=1" : "?refresh=auto");
+        if (result.refreshing) {
+            nextDelay = 3000;
+        } else if (Number.isFinite(result.next_refresh_in_seconds)) {
+            nextDelay = Math.max(1000, result.next_refresh_in_seconds * 1000);
+        }
+    } catch (error) {
+        console.error("Commodity prices:", error);
+        status.textContent = "دریافت قیمت‌ها ناموفق بود.";
+    } finally {
+        commodityRefreshRunning = false;
+        button.disabled = false;
+        button.classList.remove("is-refreshing");
+        button.removeAttribute("aria-busy");
+        commodityRefreshTimer = window.setTimeout(() => loadCommodities(), nextDelay);
+    }
+}
+
 const APP_TAB_ORDER = [
     "stocks-tab",
     "all-stocks-tab",
     "watchlist-tab",
     "strategy-tab",
+    "option-strategy-tab",
     "options-tab",
-    "watch-tab"
+    "watch-tab",
+    "commodities-tab"
 ];
 let activeAppTabId = null;
 let heroImageTransitionToken = 0;
@@ -6533,8 +6871,10 @@ function setActiveAppTab(tabId) {
     const isAllStocksTab = tabId === "all-stocks-tab";
     const isStockWatchlistTab = tabId === "watchlist-tab";
     const isStrategyTab = tabId === "strategy-tab";
+    const isOptionStrategyTab = tabId === "option-strategy-tab";
     const isOptionsTab = tabId === "options-tab";
     const isWatchTab = tabId === "watch-tab";
+    const isCommodityTab = tabId === "commodities-tab";
 
     document.querySelectorAll("[data-app-tab]").forEach(button => {
         const isActive = button.dataset.appTab === tabId;
@@ -6557,10 +6897,10 @@ function setActiveAppTab(tabId) {
     const pageTitle = document.getElementById("page-title");
 
     if (hero) {
-        hero.hidden = false;
+        hero.hidden = isCommodityTab;
     }
 
-    if (heroImage) {
+    if (heroImage && !isCommodityTab) {
         const nextHeroSource = isStocksTab
             ? heroImage.dataset.stocksSrc
             : isAllStocksTab
@@ -6569,7 +6909,7 @@ function setActiveAppTab(tabId) {
                 ? heroImage.dataset.watchlistSrc
                 : isStrategyTab
                     ? heroImage.dataset.strategySrc
-                    : isOptionsTab
+                    : isOptionsTab || isOptionStrategyTab
                         ? heroImage.dataset.optionsSrc
                         : heroImage.dataset.marketsSrc;
         const nextHeroAlt = isStocksTab
@@ -6580,7 +6920,7 @@ function setActiveAppTab(tabId) {
                 ? "تصویر تحلیلی دیده‌بان نمادها"
                 : isStrategyTab
                     ? "تصویر تحلیلی استراتژی‌های بازار"
-                    : isOptionsTab
+                    : isOptionsTab || isOptionStrategyTab
                         ? "تصویر تحلیلی بازار آپشن"
                         : "تصویر تحلیلی بازارهای مالی";
 
@@ -6600,9 +6940,13 @@ function setActiveAppTab(tabId) {
                 ? "دیده‌بان نمادها"
             : isStrategyTab
                 ? "استراتژی سهام"
+            : isOptionStrategyTab
+                ? "استراتژی آپشن"
             : isOptionsTab
                 ? "تحلیل بازار آپشن"
-                : "بازارها";
+                 : isCommodityTab
+                     ? "کامودیتی"
+                     : "بازارها";
     }
 
     if (isStocksTab) {
@@ -6631,6 +6975,11 @@ function setActiveAppTab(tabId) {
         setStockColumnMenu(false);
         setAllStockColumnMenu(false);
         setStockWatchlistColumnMenu(false);
+        if (isCommodityTab) loadCommodities();
+        if (isOptionStrategyTab) {
+            renderCoveredCallStrategy();
+            loadMarketExpectations();
+        }
     }
 }
 
@@ -6643,8 +6992,10 @@ function initializeAppTabs() {
                 "all-stocks-tab": "#all-stocks",
                 "watchlist-tab": "#watchlist",
                 "strategy-tab": "#strategy",
+                "option-strategy-tab": "#option-strategy",
                 "options-tab": "#options",
-                "watch-tab": "#markets"
+                "watch-tab": "#markets",
+                "commodities-tab": "#commodities"
             }[button.dataset.appTab] || "#stocks";
             history.replaceState(null, "", hash);
         });
@@ -6655,8 +7006,10 @@ function initializeAppTabs() {
         "#all-stocks": "all-stocks-tab",
         "#watchlist": "watchlist-tab",
         "#strategy": "strategy-tab",
+        "#option-strategy": "option-strategy-tab",
         "#watch": "watch-tab",
         "#markets": "watch-tab",
+        "#commodities": "commodities-tab",
         "#stocks": "stocks-tab"
     }[window.location.hash] || "stocks-tab";
     setActiveAppTab(initialTab);
@@ -11747,6 +12100,7 @@ document.addEventListener(
     async function () {
 
         initializeStockStrategyControls();
+        initializeCoveredCallControls();
         initializeAppTabs();
         document.getElementById("refresh-watch-market")?.addEventListener(
             "click",
@@ -11769,6 +12123,10 @@ document.addEventListener(
         startStockWatchlistAutoRefresh();
         startStockStrategyAutoRefresh();
         startWatchMarketAutoRefresh();
+        document.getElementById("commodity-search")?.addEventListener("input", renderCommodityTable);
+        document.getElementById("refresh-commodities")?.addEventListener(
+            "click", () => loadCommodities({ manual: true })
+        );
 
         /*
             رابط دو نمای قدیمی فعلاً حذف شده است، اما تمام توابع دریافت
@@ -11800,6 +12158,9 @@ document.addEventListener(
 
         document
             .getElementById("refresh-expectations")
+            ?.addEventListener("click", () => loadMarketExpectations(true));
+        document
+            .getElementById("refresh-covered-call")
             ?.addEventListener("click", () => loadMarketExpectations(true));
 
         document

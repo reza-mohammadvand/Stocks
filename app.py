@@ -5,8 +5,10 @@ import threading
 from io import BytesIO
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from functools import lru_cache
+from math import ceil, isfinite
+from html import unescape
 from flask import Flask, jsonify, request, send_file
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -73,6 +75,12 @@ STOCK_DATABASE_FILE = os.path.join(
     "stocks.db"
 )
 
+COMMODITY_CATALOG_FILE = os.path.join(
+    app.root_path,
+    "data",
+    "commodity_catalog.json",
+)
+
 stock_database_lock = threading.Lock()
 stock_database_ready = False
 stock_refresh_lock = threading.Lock()
@@ -133,6 +141,13 @@ watch_market_overview_cache = {
     "fetched_at": 0,
 }
 
+commodity_cache_lock = threading.Lock()
+commodity_refresh_lock = threading.Lock()
+commodity_cache = {
+    "data": None,
+    "fetched_at": 0,
+}
+
 RAHAVARD_LIVE_QUOTES_FILE = os.path.join(
     app.root_path,
     "data",
@@ -164,6 +179,16 @@ CHARTIX_HEADERS = {
     "Accept": "text/html,application/xhtml+xml",
     "Cache-Control": "no-cache",
     "User-Agent": "Mozilla/5.0 StockMarketWatch/1.0",
+}
+
+RAHAVARD_COPPER_CERTIFICATE = {
+    "key": "copper_certificate",
+    "asset_id": 44055,
+    "name": "گواهی سپرده مس کاتد",
+    "unit": "تومان/کیلوگرم",
+    "divisor": 10,
+    "tone": "copper",
+    "source_url": "https://rahavard365.com/asset/44055",
 }
 
 WATCH_MARKET_ASSETS = (
@@ -225,15 +250,7 @@ WATCH_MARKET_ASSETS = (
         "tone": "silver",
         "source_url": "https://rahavard365.com/asset/35945",
     },
-    {
-        "key": "copper_certificate",
-        "asset_id": 44055,
-        "name": "گواهی سپرده مس کاتد",
-        "unit": "تومان/کیلوگرم",
-        "divisor": 10,
-        "tone": "copper",
-        "source_url": "https://rahavard365.com/asset/44055",
-    },
+    RAHAVARD_COPPER_CERTIFICATE,
 )
 
 WATCH_IME_COMMODITIES = (
@@ -266,7 +283,113 @@ WATCH_IME_COMMODITIES = (
 POUNDS_PER_METRIC_TON = 2204.6226218488
 
 WATCH_MARKET_OVERVIEW_TTL_SECONDS = 110
+COMMODITY_REFRESH_INTERVAL_SECONDS = 60 * 60
 RAHAVARD_LIVE_QUOTE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
+IME_TRADE_STATISTICS_URL = (
+    "https://www.ime.co.ir/SubSystems/IME/Services/Home/"
+    "imedata.asmx/GetAmareMoamelatList"
+)
+IEE_POWER_TRADES_URL = (
+    "https://webapi.iee.ir/api/PowerMarket/GetPowerTradesStatistics"
+)
+IEE_PHYSICAL_TRADES_URL = (
+    "https://webapi.iee.ir/api/PhysicalMarket/GetTradesStatistics"
+)
+
+# Rules are intentionally tied to the exact labels imported from the user's
+# workbook. One official IME response can therefore cover most domestic rows.
+COMMODITY_IME_RULES = {
+    "پلی‌اتیلن بورس‌کالا": {"any": ("پلی اتیلن",)},
+    "شمش آلومینیوم بورس‌کالا": {
+        "any": ("شمش آلومینیوم", "شمش 1000", "شمش 50 پوندی"),
+    },
+    "ورق گرم بورس کالا": {"any": ("ورق گرم",)},
+    "ورق سرد بورس کالا": {"any": ("ورق سرد",)},
+    "ورق گالوانیزه بورس کالا": {"any": ("ورق گالوانیزه",)},
+    "میلگرد بورس کالا": {"any": ("میلگرد",)},
+    "شمش بلوم و بیلت بورس کالا": {"any": ("شمش بلوم", "بیلت")},
+    "آهن اسفنجی بورس کالا": {"any": ("آهن اسفنجی",)},
+    "گندله بورس کالا": {"any": ("گندله",)},
+    "کنسانتره بورس کالا": {"any": ("کنسانتره سنگ آهن",)},
+    "سنگ آهن بورس کالا": {
+        "any": ("سنگ آهن",),
+        "exclude": ("کنسانتره", "گندله", "آهن اسفنجی"),
+    },
+    "PVC بورس‌کالا": {
+        "any": ("پلی وینیل کلراید", "PVC"),
+    },
+    "کاتد مس بورس کالا (فیزیکی)": {"any": ("کاتد مس", "مس کاتد")},
+    "مفتول مس بورس کالا": {
+        "any": ("مس مفتول", "مفتول مس", "سیم و مفتول مسی"),
+    },
+    "شمش روی بورس کالا": {"any": ("شمش روی",)},
+    "روغن پایه بورس کالا": {"any": ("روغن پایه",)},
+    "سیمان بورس کالا (تیپ 2 فله)": {
+        "all": ("سیمان", "فله"),
+        "any": ("نوع 2", "تیپ 2"),
+    },
+    "سیمان بورس کالا (تیپ 5 فله)": {
+        "all": ("سیمان", "فله"),
+        "any": ("نوع 5", "تیپ 5"),
+    },
+    "سیمان بورس کالا (پوزولانی)": {
+        "all": ("سیمان", "پوزولانی"),
+    },
+    "کلینکر صادراتی": {"all": ("کلینکر", "صادراتی")},
+    "کائوچو مصنوعی SBR": {"any": ("استایرن بوتادین رابر", "SBR")},
+    "دوده صنعتی بورس‌کالا": {"any": ("دوده", "کربن بلک", "CARBON BLACK")},
+    "LAB بورس‌کالا": {
+        "any": ("الکیل بنزن خطی", "LAB"),
+    },
+    "ABS بورس کالا": {
+        "any": ("اکریلونیتریل بوتادین استایرن", "ABS"),
+    },
+    "لوبکات بورس کالا": {"any": ("لوب کات", "لوبکات")},
+    "وکیوم باتوم بورس کالا": {"any": ("وکیوم باتوم",)},
+    "قیر بورس کالا": {
+        "any": ("قیر",),
+        "exclude": ("قیر آند", "وکیوم باتوم"),
+    },
+}
+
+COMMODITY_CERTIFICATE_CONFIGS = (
+    {
+        "catalog_name": RAHAVARD_COPPER_CERTIFICATE["name"],
+        "key": RAHAVARD_COPPER_CERTIFICATE["key"],
+        "code": "CopperCthd",
+        "name": RAHAVARD_COPPER_CERTIFICATE["name"],
+        "source_url": "https://bourseeye.com/commodities/1506/مس-کاتد",
+    },
+    {
+        "catalog_name": "گواهی سپرده میلگرد",
+        "key": "steel_rebar_certificate",
+        "code": "SteelRebar",
+        "name": "گواهی سپرده میلگرد",
+        "source_url": "https://bourseeye.com/commodities/1511/میلگرد",
+    },
+    {
+        "catalog_name": "گواهی سپرده قیر",
+        "key": "bitumen_certificate",
+        "code": "Bitumen",
+        "name": "گواهی سپرده قیر",
+        "source_url": "https://bourseeye.com/commodities",
+    },
+)
+
+# Public reference pages for the exact series that lack a numeric feed.
+COMMODITY_SCOPE_REFERENCE_SERIES = {
+    "سنگ‌آهن ۶۲٪ CFR چین": "CS-STL-TSI-IRON-ORE-FINES-CFR-CHINA",
+    "اوره گرانول FOB خلیج‌فارس": "CS-D-UREA-ME-G",
+    "اوره گرانول FOB چین": "CS-W-UREA-CHN-G",
+    "نفت گاز (گازوئیل) فوب خلیج فارس": "CS-AG-GO10",
+    "زغال‌سنگ کک‌شو استرالیا": "CS-STL-TSI-PREMIUM-HARD-PHCC-FOB-AUSTRALIA",
+    "نفتا فوب خلیج فارس": "CS-AG-NAPH",
+    "بنزین اکتان 95 سنگاپور": "CS-SIN-MOG95",
+    "بنزین اکتان 95  فوب خلیج فارس": "CS-AG-MOG95",
+    "نفت کوره 180 فوب خلیج فارس": "CS-OIL-AG-HSFO180-FOB",
+    "نفت کوره 380 فوب خلیج فارس": "CS-AG-HSFO380",
+}
 
 STOCK_CACHE_TTL_SECONDS = max(
     30,
@@ -895,6 +1018,15 @@ def initialize_stock_database():
                 """
                 CREATE TABLE IF NOT EXISTS market_latest_overview (
                     cache_key TEXT PRIMARY KEY,
+                    updated_at TEXT NOT NULL,
+                    data_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS commodity_latest_quotes (
+                    commodity_key TEXT PRIMARY KEY,
                     updated_at TEXT NOT NULL,
                     data_json TEXT NOT NULL
                 )
@@ -4005,6 +4137,81 @@ def save_watch_market_latest_overview(overview, updated_at=None):
     return merged
 
 
+@lru_cache(maxsize=1)
+def load_commodity_catalog():
+    with open(COMMODITY_CATALOG_FILE, "r", encoding="utf-8") as source:
+        rows = json.load(source)
+    if not isinstance(rows, list):
+        raise ValueError("فهرست کامودیتی‌ها معتبر نیست.")
+    return tuple(
+        row
+        for row in rows
+        if isinstance(row, dict) and row.get("key") and row.get("name")
+    )
+
+
+def read_commodity_latest_quotes():
+    """Read the last valid quote for every commodity from SQLite."""
+    initialize_stock_database()
+    with stock_database_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT commodity_key, data_json
+            FROM commodity_latest_quotes
+            """
+        ).fetchall()
+    result = {}
+    for row in rows:
+        try:
+            item = json.loads(row["data_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(item, dict):
+            result[str(row["commodity_key"])] = item
+    return result
+
+
+def save_commodity_latest_quotes(quotes, updated_at=None):
+    """Upsert only valid prices, keeping older quotes when a feed fails."""
+    valid_quotes = [
+        item
+        for item in (quotes or [])
+        if (
+            isinstance(item, dict)
+            and item.get("key")
+            and (stock_number(item.get("price")) or 0) > 0
+        )
+    ]
+    if not valid_quotes:
+        return
+    current_time = updated_at or datetime.now(IRAN_TIMEZONE)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=IRAN_TIMEZONE)
+    initialize_stock_database()
+    with stock_database_connection() as connection:
+        connection.executemany(
+            """
+            INSERT INTO commodity_latest_quotes (
+                commodity_key,
+                updated_at,
+                data_json
+            )
+            VALUES (?, ?, ?)
+            ON CONFLICT(commodity_key) DO UPDATE SET
+                updated_at = excluded.updated_at,
+                data_json = excluded.data_json
+            """,
+            [
+                (
+                    str(item["key"]),
+                    current_time.isoformat(),
+                    json.dumps(item, ensure_ascii=False, separators=(",", ":")),
+                )
+                for item in valid_quotes
+            ],
+        )
+
+
 STOCK_STRATEGY_METRICS = (
     "trade_value",
     "suspicious_volume",
@@ -6391,7 +6598,11 @@ def parse_rahavard_quote(asset_data, config):
             raw_price = candidate_real_price
             uses_real_price = True
             break
-        if candidate_close_price is not None and candidate_close_price > 0:
+        if (
+            not config.get("require_last_trade_price")
+            and candidate_close_price is not None
+            and candidate_close_price > 0
+        ):
             payload = candidate
             raw_price = candidate_close_price
             break
@@ -6608,6 +6819,537 @@ def fetch_bourseeye_commodity_quotes():
     if not quotes:
         raise ValueError("هیچ قیمت معتبری از بورس کالا دریافت نشد.")
     return quotes
+
+
+def normalize_commodity_text(value):
+    return re.sub(
+        r"\s+",
+        " ",
+        str(value or "")
+        .strip()
+        .translate(str.maketrans("يىك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "ییک 01234567890123456789")),
+    ).upper()
+
+
+def commodity_number(value):
+    number = stock_number(normalize_commodity_text(value).replace("٬", "").replace("٫", "."))
+    return number if number is not None and isfinite(number) and number > 0 else None
+
+
+def commodity_market_date(value):
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, IRAN_TIMEZONE).date().isoformat()
+    match = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})", str(value or ""))
+    if not match:
+        return None
+    year, month, day = map(int, match.groups())
+    try:
+        if year < 1700:
+            return jdatetime.date(year, month, day).togregorian().isoformat()
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+def commodity_jalali_date_range(days=35):
+    today = datetime.now(IRAN_TIMEZONE).date()
+    start = today - timedelta(days=max(1, int(days)))
+    return (
+        jdatetime.date.fromgregorian(date=start).strftime("%Y/%m/%d"),
+        jdatetime.date.fromgregorian(date=today).strftime("%Y/%m/%d"),
+    )
+
+
+def nested_record_list(payload):
+    """Find the first useful list of records in inconsistent public APIs."""
+    if isinstance(payload, list):
+        return payload if not payload or isinstance(payload[0], dict) else []
+    if not isinstance(payload, dict):
+        return []
+    preferred_keys = (
+        "data",
+        "result",
+        "results",
+        "items",
+        "records",
+        "rows",
+        "list",
+    )
+    for key in preferred_keys:
+        if key in payload:
+            rows = nested_record_list(payload[key])
+            if rows:
+                return rows
+    for value in payload.values():
+        rows = nested_record_list(value)
+        if rows:
+            return rows
+    return []
+
+
+def fetch_ime_commodity_trade_rows(days=35):
+    from_date, to_date = commodity_jalali_date_range(days)
+    response = requests.post(
+        IME_TRADE_STATISTICS_URL,
+        json={
+            "fari": False,
+            "GregorianFromDate": from_date,
+            "GregorianToDate": to_date,
+            "MainCat": 0,
+            "Cat": 0,
+            "SubCat": 0,
+            "Producer": 0,
+            "Language": 8,
+        },
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": TSETMC_HEADERS["User-Agent"],
+        },
+        timeout=25,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    serialized = payload.get("d") if isinstance(payload, dict) else payload
+    if isinstance(serialized, str):
+        serialized = json.loads(serialized)
+    if not isinstance(serialized, list) or not serialized:
+        raise ValueError("معامله‌ای از بورس کالا دریافت نشد.")
+    return serialized
+
+
+def ime_row_matches_rule(row, rule):
+    text = normalize_commodity_text(
+        " ".join(
+            str(row.get(key) or "")
+            for key in (
+                "GoodsName",
+                "Symbol",
+                "Category",
+                "SubCategory",
+                "Talar",
+            )
+        )
+    )
+    any_terms = [normalize_commodity_text(term) for term in rule.get("any", ())]
+    all_terms = [normalize_commodity_text(term) for term in rule.get("all", ())]
+    excluded = [
+        normalize_commodity_text(term)
+        for term in rule.get("exclude", ())
+    ]
+    return (
+        (not any_terms or any(term in text for term in any_terms))
+        and all(term in text for term in all_terms)
+        and not any(term in text for term in excluded)
+    )
+
+
+def build_ime_commodity_quote(catalog_item, trade_rows):
+    rule = COMMODITY_IME_RULES.get(catalog_item["name"])
+    if not rule:
+        return None
+    candidates = []
+    for row in trade_rows:
+        if not isinstance(row, dict) or not ime_row_matches_rule(row, rule):
+            continue
+        price = commodity_number(row.get("Price"))
+        quantity = commodity_number(row.get("Quantity"))
+        market_date = commodity_market_date(
+            row.get("date")
+            or row.get("Date")
+            or row.get("TradeDate")
+        )
+        if not price or not quantity or not market_date:
+            continue
+        # In the IME statistics, Unit is the volume unit; Price is rial/kg.
+        if row.get("Unit") != "تن" or row.get("Currency") != "ریال":
+            continue
+        candidates.append({
+            "price": price,
+            "quantity": quantity,
+            "market_date": market_date,
+        })
+    if not candidates:
+        return None
+    latest_date = max(item["market_date"] for item in candidates)
+    latest = [item for item in candidates if item["market_date"] == latest_date]
+    total_quantity = sum(item["quantity"] for item in latest)
+    price_rials = sum(
+        item["price"] * item["quantity"] for item in latest
+    ) / total_quantity
+    return {
+        "price": round(price_rials / 10, 2),
+        "unit": "تومان/کیلوگرم",
+        "market_time": latest_date or None,
+        "source": "بورس کالای ایران",
+        "source_url": "https://www.ime.co.ir/",
+        "basis": "میانگین وزنی معاملات روز",
+    }
+
+
+def fetch_bourseeye_certificate_quotes():
+    response = requests.get(
+        "https://bourseeye.com/commodities",
+        headers={
+            "Accept": "text/html,application/xhtml+xml",
+            "Cache-Control": "no-cache",
+            "User-Agent": TSETMC_HEADERS["User-Agent"],
+        },
+        timeout=20,
+    )
+    response.raise_for_status()
+    result = {}
+    for config in COMMODITY_CERTIFICATE_CONFIGS:
+        try:
+            quote = parse_bourseeye_commodity_quote(response.text, config)
+        except (KeyError, TypeError, ValueError):
+            continue
+        result[config["catalog_name"]] = {
+            "price": quote["price"],
+            "unit": quote["unit"],
+            "market_time": quote.get("market_time"),
+            "source": "بورس کالا / بورس‌آی",
+            "source_url": config["source_url"],
+            "basis": "آخرین قیمت گواهی سپرده",
+        }
+    return result
+
+
+def fetch_iee_trade_rows(endpoint, days=35):
+    from_date, to_date = commodity_jalali_date_range(days)
+    response = requests.get(
+        endpoint,
+        params={
+            "PageNumber": 1,
+            "PageSize": 1000,
+            "FromDate": from_date,
+            "ToDate": to_date,
+            "Lang": "fa",
+        },
+        headers={"Accept": "application/json", "User-Agent": TSETMC_HEADERS["User-Agent"]},
+        timeout=20,
+    )
+    response.raise_for_status()
+    rows = nested_record_list(response.json())
+    if not rows:
+        raise ValueError("داده‌ای از بورس انرژی دریافت نشد.")
+    return rows
+
+
+def build_iee_quote(rows, product, *, power=False):
+    candidates = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = normalize_commodity_text(row.get("instrumentDisplayName"))
+        if product not in name or "سالونت" in name or "نفتالین" in name:
+            continue
+        if row.get("targetMarketName") != "داخلی" or row.get("priceUnitTitle") != "ریال":
+            continue
+        price = commodity_number(row.get("tradedAveragePrice"))
+        volume = commodity_number(
+            row.get("kiloWattHours" if power else "totalTradedVolume")
+        )
+        market_date = commodity_market_date(row.get("tradeDateShamsi"))
+        if price and volume and market_date:
+            candidates.append((market_date, price, volume))
+    if not candidates:
+        return None
+    latest_date = max(item[0] for item in candidates)
+    latest = [(price, volume) for day, price, volume in candidates if day == latest_date]
+    price = sum(price * volume for price, volume in latest) / sum(
+        volume for _, volume in latest
+    )
+    return {
+        "price": round(price / 10, 2),
+        "unit": "تومان/کیلووات‌ساعت" if power else "تومان/کیلوگرم",
+        "market_time": latest_date,
+        "source": "بورس انرژی ایران",
+        "source_url": "https://www.iee.ir/",
+        "basis": "میانگین وزنی معاملات رینگ داخلی",
+    }
+
+
+def fetch_yahoo_commodity_quote(symbol, unit, source_url):
+    response = requests.get(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
+        params={"range": "1d", "interval": "5m"},
+        headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    meta = response.json()["chart"]["result"][0]["meta"]
+    price = commodity_number(meta.get("regularMarketPrice"))
+    if price is None:
+        raise ValueError("قیمت جهانی معتبر دریافت نشد.")
+    return {
+        "price": round(price, 4),
+        "unit": unit,
+        "market_time": meta.get("regularMarketTime"),
+        "source": "Yahoo Finance",
+        "source_url": source_url,
+        "basis": "آخرین قیمت قرارداد آتی برنت",
+    }
+
+
+def commodity_html_text(html):
+    return " ".join(unescape(re.sub(r"<[^>]*>", " ", html)).split())
+
+
+def commodity_html_rows(html):
+    return [
+        [
+            commodity_html_text(cell)
+            for cell in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", row, re.I | re.S)
+        ]
+        for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", html, re.I | re.S)
+    ]
+
+
+def fetch_lme_commodity_quotes():
+    # Published cash settlement quotes for all three metals on one public page.
+    url = "https://www.westmetall.com/en/markdaten.php"
+    response = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    response.raise_for_status()
+    names = {"Copper": "کاتد مس بورس فلزات لندن LME", "Zinc": "روی LME", "Lead": "سرب LME"}
+    for table in re.findall(r"<table\b[^>]*>(.*?)</table>", response.text, re.I | re.S):
+        rows = commodity_html_rows(table)
+        if not rows or len(rows[0]) < 2 or "Official LME-Prices" not in rows[0][0]:
+            continue
+        market_date = datetime.strptime(rows[0][1], "%d. %B %Y").date().isoformat()
+        return {
+            names[row[0]]: {
+                "price": commodity_number(row[1]),
+                "unit": "دلار/تن",
+                "market_time": market_date,
+                "source": "LME / Westmetall",
+                "source_url": url,
+                "basis": "قیمت رسمی تسویه نقدی LME",
+            }
+            for row in rows
+            if len(row) >= 2 and row[0] in names and commodity_number(row[1])
+        }
+    raise ValueError("جدول قیمت تسویهٔ نقدی LME پیدا نشد.")
+
+
+def fetch_published_commodity_quote(url, *, headers, date_format, unit, source, basis):
+    response = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    response.raise_for_status()
+    quotes = []
+    for table in re.findall(r"<table\b[^>]*>(.*?)</table>", response.text, re.I | re.S):
+        rows = commodity_html_rows(table)
+        if not rows or rows[0][:2] != headers:
+            continue
+        for row in rows[1:]:
+            if len(row) < 2 or not (price := commodity_number(row[1])):
+                continue
+            try:
+                market_date = datetime.strptime(row[0], date_format).date()
+            except ValueError:
+                continue
+            quotes.append((market_date, price))
+    if not quotes:
+        raise ValueError("جدول قیمت مرجع پیدا نشد.")
+    market_date, price = max(quotes, key=lambda quote: quote[0])
+    return {
+        "price": price,
+        "unit": unit,
+        "market_time": market_date.isoformat(),
+        "source": source,
+        "source_url": url,
+        "basis": basis,
+    }
+
+
+def fetch_mostagro_commodity_quote(series, basis):
+    return fetch_published_commodity_quote(
+        f"https://most-agro.com/prices/history/{series}",
+        headers=["Date", "Mid USD/MT"],
+        date_format="%d %b %Y",
+        unit="دلار/تن",
+        source="MOSTAGRO",
+        basis=basis,
+    )
+
+
+def fetch_ime_commodity_quotes(days):
+    rows = fetch_ime_commodity_trade_rows(days)
+    return {
+        item["name"]: quote
+        for item in load_commodity_catalog()
+        if (quote := build_ime_commodity_quote(item, rows))
+    }
+
+
+def fetch_rahavard_commodity_copper_certificate():
+    quote = fetch_rahavard_watch_asset({
+        **RAHAVARD_COPPER_CERTIFICATE,
+        "require_last_trade_price": True,
+    })
+    return {
+        quote["name"]: {
+            **quote,
+            "source": "ره‌آورد ۳۶۵",
+            "basis": "آخرین معاملهٔ گواهی سپرده مس کاتد",
+        }
+    }
+
+
+def merge_commodity_feed_quotes(feeds):
+    """Use the newest dated quote and prefer the later feed on equal dates."""
+    quotes = {}
+    for feed in feeds:
+        for name, candidate in feed.items():
+            if not candidate:
+                continue
+            candidate_date = commodity_market_date(candidate.get("market_time"))
+            if not candidate_date or not commodity_number(candidate.get("price")):
+                continue
+            previous_date = commodity_market_date(quotes.get(name, {}).get("market_time"))
+            if not previous_date or candidate_date >= previous_date:
+                quotes[name] = candidate
+    return quotes
+
+
+def fetch_commodity_price_feeds(*, ime_lookback=21):
+    jobs = {
+        "ime": lambda: fetch_ime_commodity_quotes(ime_lookback),
+        "certificates": fetch_bourseeye_certificate_quotes,
+        "rahavard-copper-certificate": fetch_rahavard_commodity_copper_certificate,
+        "power": lambda: {
+            "برق بورس‌انرژی": build_iee_quote(
+                fetch_iee_trade_rows(IEE_POWER_TRADES_URL), "برق", power=True
+            ),
+        },
+        "naphtha": lambda: {
+            "نفتا بورس انرژی": build_iee_quote(
+                fetch_iee_trade_rows(IEE_PHYSICAL_TRADES_URL), "نفتا"
+            ),
+        },
+        "lme": fetch_lme_commodity_quotes,
+        "brent": lambda: {
+            "نفت برنت": fetch_yahoo_commodity_quote(
+                "BZ=F", "دلار/بشکه", "https://finance.yahoo.com/quote/BZ=F/"
+            ),
+        },
+        "corn": lambda: {
+            "ذرت FOB دریای سیاه": fetch_mostagro_commodity_quote(
+                "ref-corn", "نرخ مرجع ذرت خوراکی فوب روسیه، دریای سیاه"
+            ),
+        },
+        "soybeans": lambda: {
+            "سویا فوب برزیل": fetch_mostagro_commodity_quote(
+                "ref-soybeans-brazil", "میانهٔ نرخ مرجع فوب برزیل"
+            ),
+        },
+        "palm-oil": lambda: {
+            "روغن پالم مالزی": fetch_published_commodity_quote(
+                "https://www.mpoc.org.my/market-insight/daily-palm-oil-prices/",
+                headers=["Pricing Date", "Settlement Price RM"],
+                date_format="%d %b %y",
+                unit="رینگیت/تن",
+                source="MPOC",
+                basis="قیمت تسویهٔ روغن پالم خام",
+            ),
+        },
+    }
+    feed_results = {}
+    with ThreadPoolExecutor(max_workers=len(jobs)) as executor:
+        futures = {executor.submit(feed): name for name, feed in jobs.items()}
+        for future in as_completed(futures):
+            feed = futures[future]
+            try:
+                feed_results[feed] = future.result()
+            except (requests.RequestException, ValueError, TypeError, KeyError, IndexError) as error:
+                app.logger.warning("Commodity feed %s: %s", feed, error)
+    return merge_commodity_feed_quotes(feed_results[feed] for feed in jobs if feed in feed_results)
+
+
+def build_commodity_payload(saved, fresh=None):
+    rows = []
+    for item in load_commodity_catalog():
+        key = item["key"]
+        quote = saved.get(key, {})
+        market_date = commodity_market_date(quote.get("market_time"))
+        reference_series = COMMODITY_SCOPE_REFERENCE_SERIES.get(item["name"])
+        rows.append({
+            "key": key,
+            "name": item["name"],
+            "symbols": item["symbols"],
+            "reference_url": (
+                f"https://commodityscope.com/embed/{reference_series}"
+                if reference_series else item["source_url"]
+            ),
+            "price": quote.get("price"),
+            "unit": quote.get("unit"),
+            "market_date": market_date,
+            "source": quote.get("source"),
+            "source_url": quote.get("source_url"),
+            "basis": quote.get("basis"),
+            "is_stale": bool(quote) and fresh is not None and key not in fresh,
+        })
+    return {
+        "commodities": rows,
+        "priced_count": sum(commodity_number(row["price"]) is not None for row in rows),
+    }
+
+
+def get_commodity_prices(*, refresh=False, force=False):
+    if not refresh:
+        with commodity_cache_lock:
+            previous = commodity_cache["data"]
+        return previous if previous is not None else build_commodity_payload(read_commodity_latest_quotes())
+    if not commodity_refresh_lock.acquire(blocking=False):
+        return {**get_commodity_prices(), "refreshing": True}
+    try:
+        with commodity_cache_lock:
+            previous = commodity_cache["data"]
+            fetched_at = commodity_cache["fetched_at"]
+        if (
+            previous is not None
+            and not force
+            and time.monotonic() - fetched_at < COMMODITY_REFRESH_INTERVAL_SECONDS
+        ):
+            return previous
+        saved = read_commodity_latest_quotes()
+        # Start with a longer range for infrequently traded products. The
+        # database retains those prices during shorter follow-up refreshes.
+        incoming = fetch_commodity_price_feeds(ime_lookback=90 if previous is None else 21)
+        fresh = {}
+        for item in load_commodity_catalog():
+            quote = incoming.get(item["name"])
+            if not quote or not commodity_number(quote.get("price")):
+                continue
+            key = item["key"]
+            quote_date = commodity_market_date(quote.get("market_time"))
+            previous_date = commodity_market_date(saved.get(key, {}).get("market_time"))
+            if quote_date and (not previous_date or quote_date >= previous_date):
+                fresh[key] = {**quote, "key": key, "market_time": quote_date}
+        save_commodity_latest_quotes(fresh.values())
+        result = build_commodity_payload({**saved, **fresh}, fresh)
+        with commodity_cache_lock:
+            commodity_cache.update(data=result, fetched_at=time.monotonic())
+        return result
+    finally:
+        commodity_refresh_lock.release()
+
+
+def refresh_commodities_hourly():
+    """Keep database-backed quotes current while the dashboard server runs."""
+    while True:
+        try:
+            result = get_commodity_prices(refresh=True)
+            if result.get("refreshing"):
+                time.sleep(3)
+                continue
+        except (OSError, sqlite3.Error, ValueError):
+            app.logger.exception("Scheduled commodity refresh failed")
+            time.sleep(COMMODITY_REFRESH_INTERVAL_SECONDS)
+            continue
+
+        with commodity_cache_lock:
+            next_refresh_at = commodity_cache["fetched_at"] + COMMODITY_REFRESH_INTERVAL_SECONDS
+        time.sleep(max(1, next_refresh_at - time.monotonic()))
 
 
 def fetch_rahavard_fund_ids(kind):
@@ -11636,6 +12378,32 @@ def get_watch_market_charts():
     )
 
 
+@app.route("/commodities")
+def get_commodities():
+    refresh = request.args.get("refresh")
+    result = get_commodity_prices(
+        refresh=refresh in {"1", "auto"}, force=refresh == "1"
+    )
+    with commodity_cache_lock:
+        next_refresh_in_seconds = (
+            max(0, ceil(
+                commodity_cache["fetched_at"]
+                + COMMODITY_REFRESH_INTERVAL_SECONDS
+                - time.monotonic()
+            ))
+            if commodity_cache["data"] is not None
+            else 0
+        )
+    return Response(
+        json.dumps(
+            {**result, "next_refresh_in_seconds": next_refresh_in_seconds},
+            ensure_ascii=False,
+        ),
+        content_type="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.route("/")
 def index():
     try:
@@ -11838,6 +12606,12 @@ if __name__ == "__main__":
     dashboard_debug = (
         os.environ.get("STOCK_DASHBOARD_DEBUG", "0") == "1"
     )
+    if not dashboard_debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        threading.Thread(
+            target=refresh_commodities_hourly,
+            name="commodity-refresh",
+            daemon=True,
+        ).start()
 
     app.run(
         host="0.0.0.0",

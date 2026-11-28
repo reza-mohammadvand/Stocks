@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='strategy-toolbar-centered-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='covered-call-results-v6') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -60,7 +60,15 @@
                 data-app-tab="strategy-tab"
                 aria-controls="strategy-tab"
                 aria-selected="false"
-            >استراتژی</button>
+            >استراتژی سهام</button>
+            <button
+                id="option-strategy-tab-button"
+                class="app-tab-button"
+                type="button"
+                data-app-tab="option-strategy-tab"
+                aria-controls="option-strategy-tab"
+                aria-selected="false"
+            >استراتژی آپشن</button>
             <button
                 id="options-tab-button"
                 class="app-tab-button"
@@ -77,6 +85,14 @@
                 aria-controls="watch-tab"
                 aria-selected="false"
             >بازارها</button>
+            <button
+                id="commodities-tab-button"
+                class="app-tab-button"
+                type="button"
+                data-app-tab="commodities-tab"
+                aria-controls="commodities-tab"
+                aria-selected="false"
+            >کامودیتی</button>
         </nav>
 
         <div class="market-connection" id="market-connection" role="status" aria-live="polite">
@@ -681,7 +697,7 @@
             <section class="strategy-panel" aria-labelledby="strategy-title">
                 <div class="strategy-toolbar">
                     <div>
-                        <h2 id="strategy-title">استراتژی</h2>
+                    <h2 id="strategy-title">استراتژی سهام</h2>
                         <p>نماد باید تمام شرط‌های فعال را هم‌زمان داشته باشد.</p>
                     </div>
                     <div class="strategy-toolbar-actions">
@@ -1037,6 +1053,71 @@
             </section>
         </div>
 
+        <div id="option-strategy-tab" class="tab-content">
+            <section class="strategy-panel" aria-labelledby="covered-call-title">
+                <div class="covered-call-toolbar">
+                    <h2 id="covered-call-title">کاوردکال</h2>
+                    <div id="covered-call-filters" class="covered-call-filters" role="group" aria-label="فیلترهای کاوردکال">
+                        <label class="field-with-label covered-call-symbol-filter">
+                            <span>نماد دارایی پایه</span>
+                            <input id="covered-call-base" type="search" autocomplete="off">
+                        </label>
+                        <label class="field-with-label covered-call-symbol-filter">
+                            <span>نماد اختیار</span>
+                            <input id="covered-call-option" type="search" autocomplete="off">
+                        </label>
+                        <label class="field-with-label">
+                            <span>حداقل روز کاری</span>
+                            <input id="covered-call-min-days" type="number" min="0" step="1" inputmode="numeric">
+                        </label>
+                        <label class="field-with-label">
+                            <span>حداکثر روز کاری</span>
+                            <input id="covered-call-max-days" type="number" min="0" step="1" inputmode="numeric">
+                        </label>
+                        <label class="field-with-label">
+                            <span>حداقل ارزش (میلیون ریال)</span>
+                            <input id="covered-call-min-trade-value" type="number" min="0" step="0.01"
+                                   inputmode="decimal" aria-label="حداقل ارزش معاملات (میلیون ریال)">
+                        </label>
+                    </div>
+                    <button id="refresh-covered-call" class="button-primary" type="button">به‌روزرسانی</button>
+                </div>
+                <p id="covered-call-status" class="covered-call-status" aria-live="polite"></p>
+                <div id="covered-call-table-wrap" class="stocks-table-wrap covered-call-table-wrap" role="region"
+                     aria-label="جدول قراردادهای کاوردکال" tabindex="0" hidden>
+                    <table id="covered-call-table" class="stocks-table covered-call-table">
+                        <thead>
+                            <tr>
+                                <th scope="col"><button type="button" data-covered-call-sort="symbol">نماد اختیار <span aria-hidden="true">↕</span></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="base">نماد دارایی پایه <span aria-hidden="true">↕</span></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="days">روز تا سررسید <span aria-hidden="true">↕</span><small>(کاری)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="optionPrice"
+                                    title="اولین قیمت در سفارش‌های خرید اختیار"
+                                    >قیمت اختیار <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="tradeValue">ارزش معاملات <span aria-hidden="true">↕</span><small>(میلیون ریال)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="costPercent"
+                                    title="قیمت سرخط خرید اختیار ÷ آخرین قیمت دارایی پایه × ۱۰۰"
+                                    >درصد کاهش بهای تمام‌شده <span aria-hidden="true">↕</span></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="profitLimitPercent"
+                                    title="(قیمت اعمال ÷ آخرین قیمت دارایی پایه − ۱) × ۱۰۰"
+                                    >درصد محدودیت سود <span aria-hidden="true">↕</span></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="breakEven"
+                                    title="آخرین قیمت دارایی پایه − قیمت سرخط خرید اختیار"
+                                    >نقطهٔ سربه‌سر <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="strategyProfit"
+                                    title="قیمت سرخط خرید اختیار + قیمت اعمال − آخرین قیمت دارایی پایه"
+                                    >سود استراتژی <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="profitPercent"
+                                    title="سود استراتژی ÷ نقطهٔ سربه‌سر × ۱۰۰"
+                                    >درصد سود <span aria-hidden="true">↕</span></button></th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
         <div id="watch-tab" class="tab-content">
             <section class="watch-market-panel" aria-labelledby="watch-market-title">
                 <div class="watch-market-toolbar">
@@ -1075,7 +1156,67 @@
                 </div>
             </section>
         </div>
+        <div id="commodities-tab" class="tab-content">
+            <section class="commodity-panel" aria-labelledby="commodity-title">
+                <div class="watch-market-toolbar commodity-toolbar">
+                    <div class="watch-market-heading">
+                        <h2 id="commodity-title">کامودیتی</h2>
+                        <p id="commodity-status" aria-live="polite"></p>
+                    </div>
+                    <div class="commodity-controls">
+                        <label class="stock-search-box">
+                            <span class="search-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" focusable="false">
+                                    <circle cx="11" cy="11" r="6.5"></circle>
+                                    <path d="m16 16 4.25 4.25"></path>
+                                </svg>
+                            </span>
+                            <input id="commodity-search" type="search" aria-label="جست‌وجوی کامودیتی یا نماد"
+                                   placeholder="جست‌وجوی کامودیتی یا نماد…" autocomplete="off">
+                        </label>
+                        <button id="refresh-commodities" class="button-primary watch-market-refresh" type="button">
+                            <span class="button-icon refresh-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" focusable="false">
+                                    <path d="M20 6v5h-5M4 18v-5h5M18.1 9A7 7 0 0 0 6.7 6.3L4 9M5.9 15A7 7 0 0 0 17.3 17.7L20 15"></path>
+                                </svg>
+                            </span>
+                            <span>به‌روزرسانی</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="commodity-table-wrap" role="region" aria-label="جدول کامودیتی‌ها" tabindex="0">
+                    <table class="commodity-table">
+                        <colgroup>
+                            <col span="3">
+                            <col class="commodity-symbol-column">
+                            <col class="commodity-source-column">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col">کامودیتی</th>
+                                <th scope="col">آخرین قیمت</th>
+                                <th scope="col">تاریخ قیمت</th>
+                                <th scope="col" class="commodity-symbols">نمادهای مرتبط</th>
+                                <th scope="col" class="commodity-source">منبع</th>
+                            </tr>
+                        </thead>
+                        <tbody id="commodity-table-body"></tbody>
+                    </table>
+                    <div id="commodity-empty" class="expectations-state" hidden>موردی پیدا نشد.</div>
+                </div>
+            </section>
+        </div>
     </main>
+
+    <dialog id="commodity-symbols-dialog" class="commodity-symbols-dialog" aria-labelledby="commodity-symbols-title">
+        <header class="commodity-symbols-dialog-header">
+            <h3 id="commodity-symbols-title"></h3>
+            <form method="dialog">
+                <button class="expectations-modal-close" type="submit" aria-label="بستن" autofocus>×</button>
+            </form>
+        </header>
+        <ul id="commodity-symbols-list" class="commodity-symbol-tags commodity-symbols-list"></ul>
+    </dialog>
 
     <div id="strategy-buy-queue-modal" class="expectations-modal" hidden>
         <div class="expectations-modal-backdrop" data-close-strategy-buy-queue-modal></div>
@@ -1514,6 +1655,6 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='strategy-sell-queue-v1') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='covered-call-results-v6') }}"></script>
 </body>
 </html>

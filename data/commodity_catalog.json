@@ -1,0 +1,1218 @@
+[
+  {
+    "key": "commodity-01",
+    "position": 1,
+    "name": "برق بورس‌انرژی",
+    "symbols": [
+      "آبادا",
+      "بجهرم",
+      "بزاگرس",
+      "بصبا",
+      "بفجر",
+      "بکهنوج",
+      "بگیلان",
+      "بمپنا",
+      "بمولد",
+      "بپیوند",
+      "دماوند",
+      "شمس",
+      "منجیل",
+      "مبین",
+      "ومپنا",
+      "ونیرو",
+      "وهور"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/symbols",
+      "https://hamedsaghafi.com/fa/list-of-tehran-stock-exchange-symbols/"
+    ],
+    "source_url": "https://electrade.ir/"
+  },
+  {
+    "key": "commodity-02",
+    "position": 2,
+    "name": "پلی‌اتیلن بورس‌کالا",
+    "symbols": [
+      "جم",
+      "آریا",
+      "شکبیر",
+      "مارون",
+      "شاراک"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/polyethylene"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-03",
+    "position": 3,
+    "name": "پلی‌اتیلن CFR چین",
+    "symbols": [
+      "جم",
+      "آریا",
+      "شکبیر",
+      "مارون",
+      "شاراک"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/polyethylene"
+    ],
+    "source_url": "https://www.chemorbis.com/en/resin-prices"
+  },
+  {
+    "key": "commodity-04",
+    "position": 4,
+    "name": "اتیلن CFR آسیا",
+    "symbols": [
+      "جم",
+      "آریا",
+      "شکبیر",
+      "مارون",
+      "شاراک"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/polyethylene"
+    ],
+    "source_url": "https://www.icis.com/compliance/reports/ethylene-price-report/"
+  },
+  {
+    "key": "commodity-05",
+    "position": 5,
+    "name": "آلومینا FOB استرالیا",
+    "symbols": [
+      "فایرا",
+      "آلومینا"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/aluminium"
+    ],
+    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+  },
+  {
+    "key": "commodity-06",
+    "position": 6,
+    "name": "شمش آلومینیوم بورس‌کالا",
+    "symbols": [
+      "فایرا",
+      "آلومینا",
+      "فنوال",
+      "فمراد",
+      "فالوم"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/aluminium"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-07",
+    "position": 7,
+    "name": "ورق گرم بورس کالا",
+    "symbols": [
+      "فولاد",
+      "فجر",
+      "فوکا"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/steel-sheet"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-08",
+    "position": 8,
+    "name": "ورق سرد بورس کالا",
+    "symbols": [
+      "فولاد",
+      "فجر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/steel-sheet"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-09",
+    "position": 9,
+    "name": "ورق گالوانیزه بورس کالا",
+    "symbols": [
+      "فولاد",
+      "فجر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/steel-sheet"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-10",
+    "position": 10,
+    "name": "گواهی سپرده میلگرد",
+    "symbols": [
+      "ذوب",
+      "کویر",
+      "فجهان",
+      "فرود",
+      "فپردیس"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/rebar"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-11",
+    "position": 11,
+    "name": "میلگرد بورس کالا",
+    "symbols": [
+      "ذوب",
+      "کویر",
+      "فجهان",
+      "فرود",
+      "فپردیس"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/rebar"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-12",
+    "position": 12,
+    "name": "شمش بلوم و بیلت بورس کالا",
+    "symbols": [
+      "کاوه",
+      "فخوز",
+      "ارفع",
+      "فخاس",
+      "سیسکو",
+      "فجهان",
+      "فسازان",
+      "کگهر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/billet"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-13",
+    "position": 13,
+    "name": "آهن اسفنجی بورس کالا",
+    "symbols": [
+      "فخوز",
+      "فجهان",
+      "کاوه",
+      "کچاد",
+      "هرمز",
+      "احیا",
+      "فخاس",
+      "ارفع",
+      "فصبا",
+      "فغدیر",
+      "سیسکو",
+      "فسبزوار",
+      "کگهر",
+      "فولاد"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/sponge-iron"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-14",
+    "position": 14,
+    "name": "گندله بورس کالا",
+    "symbols": [
+      "کگل",
+      "فخوز",
+      "کگهر",
+      "کچاد",
+      "سیسکو",
+      "فغدیر",
+      "فخاس",
+      "کنور",
+      "فولاد"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/pellet"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-15",
+    "position": 15,
+    "name": "کنسانتره بورس کالا",
+    "symbols": [
+      "کگل",
+      "کچاد",
+      "کگهر",
+      "سیسکو"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/iron-concentrate"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-16",
+    "position": 16,
+    "name": "سنگ آهن بورس کالا",
+    "symbols": [
+      "کگهر",
+      "کنور",
+      "سیسکو",
+      "کگل",
+      "کچاد"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/iron-ore",
+      "https://codalflow.ir/market/iron-concentrate"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-17",
+    "position": 17,
+    "name": "PVC بورس‌کالا",
+    "symbols": [
+      "اروند"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/pvc"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-18",
+    "position": 18,
+    "name": "PVC CFR چین",
+    "symbols": [
+      "اروند"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/pvc"
+    ],
+    "source_url": "https://www.chemorbis.com/en/resin-prices"
+  },
+  {
+    "key": "commodity-19",
+    "position": 19,
+    "name": "کاتد مس بورس کالا (فیزیکی)",
+    "symbols": [
+      "فملی",
+      "فباهنر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/copper-products"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "copper-cathode-certificate",
+    "name": "گواهی سپرده مس کاتد",
+    "symbols": [
+      "فملی",
+      "فباهنر"
+    ],
+    "source_url": "https://rahavard365.com/asset/44055"
+  },
+  {
+    "key": "commodity-20",
+    "position": 20,
+    "name": "مفتول مس بورس کالا",
+    "symbols": [
+      "فملی",
+      "فباهنر",
+      "بکام",
+      "بکابل"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/copper-products"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-21",
+    "position": 21,
+    "name": "کاتد مس بورس فلزات لندن LME",
+    "symbols": [
+      "فملی",
+      "فباهنر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/copper-products"
+    ],
+    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+  },
+  {
+    "key": "commodity-22",
+    "position": 22,
+    "name": "پارازایلین CFR آسیا",
+    "symbols": [
+      "بوعلی",
+      "نوری",
+      "شگویا"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/paraxylene"
+    ],
+    "source_url": "https://www.icis.com/compliance/reports/paraxylene-orthoxylene-price-report/"
+  },
+  {
+    "key": "commodity-23",
+    "position": 23,
+    "name": "شمش روی بورس کالا",
+    "symbols": [
+      "فاسمین",
+      "فگستر",
+      "فرآور",
+      "فسرب",
+      "کبافق",
+      "فتوسا",
+      "فزرین",
+      "کیمیا"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/zinc"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-24",
+    "position": 24,
+    "name": "روی LME",
+    "symbols": [
+      "فاسمین",
+      "فگستر",
+      "فرآور",
+      "فسرب",
+      "کبافق",
+      "فتوسا",
+      "فزرین",
+      "کیمیا"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/zinc"
+    ],
+    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+  },
+  {
+    "key": "commodity-25",
+    "position": 25,
+    "name": "سرب LME",
+    "symbols": [
+      "فسرب",
+      "فزرین",
+      "فتوسا",
+      "کیمیا",
+      "کبافق"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/zinc-lead-concentrate"
+    ],
+    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+  },
+  {
+    "key": "commodity-26",
+    "position": 26,
+    "name": "سنگ‌آهن ۶۲٪ CFR چین",
+    "symbols": [
+      "کگل",
+      "کچاد",
+      "کگهر",
+      "کنور",
+      "سیسکو",
+      "فخوز",
+      "فولاد",
+      "ذوب",
+      "فجهان",
+      "کاوه",
+      "ارفع",
+      "فخاس"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/iron-ore",
+      "https://codalflow.ir/market/iron-concentrate",
+      "https://codalflow.ir/market/sponge-iron"
+    ],
+    "source_url": "https://www.fastmarkets.com/metals-and-mining/iron-ore/iron-ore-prices/"
+  },
+  {
+    "key": "commodity-27",
+    "position": 27,
+    "name": "متانول CFR چین",
+    "symbols": [
+      "زاگرس",
+      "شخارک",
+      "شفن"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/methanol"
+    ],
+    "source_url": "https://www.icis.com/compliance/reports/methanol-price-report/"
+  },
+  {
+    "key": "commodity-28",
+    "position": 28,
+    "name": "اوره گرانول FOB خلیج‌فارس",
+    "symbols": [
+      "شپدیس",
+      "شیراز",
+      "کرماشا",
+      "خراسان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/urea"
+    ],
+    "source_url": "https://commodityscope.com/markets/urea-middle-east-fob"
+  },
+  {
+    "key": "commodity-29",
+    "position": 29,
+    "name": "اوره گرانول FOB چین",
+    "symbols": [
+      "شپدیس",
+      "شیراز",
+      "کرماشا",
+      "خراسان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/urea"
+    ],
+    "source_url": "https://commodityscope.com/prices/urea"
+  },
+  {
+    "key": "commodity-30",
+    "position": 30,
+    "name": "اوره گرانول FOB ایران (مجله آرگوس)",
+    "symbols": [
+      "شپدیس",
+      "شیراز",
+      "کرماشا",
+      "خراسان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/urea"
+    ],
+    "source_url": "https://commodityscope.com/markets/urea-iran-fob"
+  },
+  {
+    "key": "commodity-31",
+    "position": 31,
+    "name": "روغن‌پایه SN500 فوب ایران",
+    "symbols": [
+      "شسپا",
+      "شنفت",
+      "شرانل",
+      "شبهرن"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/base-oil"
+    ],
+    "source_url": "https://codalflow.ir/market/base-oil"
+  },
+  {
+    "key": "commodity-32",
+    "position": 32,
+    "name": "روغن پایه بورس کالا",
+    "symbols": [
+      "شسپا",
+      "شنفت",
+      "شرانل",
+      "شبهرن"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/base-oil"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-33",
+    "position": 33,
+    "name": "ذرت FOB دریای سیاه",
+    "symbols": [
+      "غدانه",
+      "سپید",
+      "سیمرغ",
+      "زماهان",
+      "زفکا",
+      "زشگزا",
+      "زملارد",
+      "زمگسا",
+      "زگلدشت",
+      "زفارس"
+    ],
+    "review_sources": [
+      "https://fundai.ir/company/zafka/peers",
+      "https://fundai.ir/company/zshagza/peers"
+    ],
+    "source_url": "https://www.moex.com/en/index/CRFOB"
+  },
+  {
+    "key": "commodity-34",
+    "position": 34,
+    "name": "روغن پالم داخلی چین",
+    "symbols": [
+      "غکورش",
+      "غبشهر",
+      "غمارگ"
+    ],
+    "review_sources": [
+      "https://fundai.ir/industries/food"
+    ],
+    "source_url": "https://www.dce.com.cn/"
+  },
+  {
+    "key": "commodity-35",
+    "position": 35,
+    "name": "روغن پالم مالزی",
+    "symbols": [
+      "غکورش",
+      "غبشهر",
+      "غمارگ"
+    ],
+    "review_sources": [
+      "https://fundai.ir/industries/food"
+    ],
+    "source_url": "https://www.mpoc.org.my/market-insight/daily-palm-oil-prices/"
+  },
+  {
+    "key": "commodity-36",
+    "position": 36,
+    "name": "سویا فوب برزیل",
+    "symbols": [
+      "غکورش",
+      "غبشهر",
+      "غمارگ",
+      "غدانه",
+      "سپید",
+      "سیمرغ",
+      "زماهان",
+      "زفکا",
+      "زشگزا",
+      "زملارد",
+      "زمگسا",
+      "زگلدشت",
+      "زفارس"
+    ],
+    "review_sources": [
+      "https://fundai.ir/industries/food",
+      "https://fundai.ir/company/zafka/peers"
+    ],
+    "source_url": "https://most-agro.com/prices/history/ref-soybeans-brazil"
+  },
+  {
+    "key": "commodity-37",
+    "position": 37,
+    "name": "سیمان بورس کالا (تیپ 2 فله)",
+    "symbols": [
+      "ستران",
+      "سآبیک",
+      "ساوه",
+      "سمازن",
+      "سپاها",
+      "سصوفی",
+      "سهگمت",
+      "سرود",
+      "سهرمز",
+      "سشرق",
+      "ساروم",
+      "سبجنو",
+      "سخوز",
+      "سخزر",
+      "سفانو",
+      "سمتاز",
+      "سکرما",
+      "ساربیل",
+      "سباقر",
+      "ساراب",
+      "سشمال",
+      "اردستان",
+      "سمهریز",
+      "سجام",
+      "سقاین",
+      "سخاش",
+      "سدشت",
+      "سصفها",
+      "سبزوا",
+      "سفار",
+      "سیلام",
+      "سکرد",
+      "سبهان",
+      "ساروج",
+      "سغرب",
+      "سکارون",
+      "سدور",
+      "سلار",
+      "سنیر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/cement"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-38",
+    "position": 38,
+    "name": "سیمان بورس کالا (تیپ 5 فله)",
+    "symbols": [
+      "ستران",
+      "سآبیک",
+      "ساوه",
+      "سمازن",
+      "سپاها",
+      "سصوفی",
+      "سهگمت",
+      "سرود",
+      "سهرمز",
+      "سشرق",
+      "ساروم",
+      "سبجنو",
+      "سخوز",
+      "سخزر",
+      "سفانو",
+      "سمتاز",
+      "سکرما",
+      "ساربیل",
+      "سباقر",
+      "ساراب",
+      "سشمال",
+      "اردستان",
+      "سمهریز",
+      "سجام",
+      "سقاین",
+      "سخاش",
+      "سدشت",
+      "سصفها",
+      "سبزوا",
+      "سفار",
+      "سیلام",
+      "سکرد",
+      "سبهان",
+      "ساروج",
+      "سغرب",
+      "سکارون",
+      "سدور",
+      "سلار",
+      "سنیر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/cement"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-39",
+    "position": 39,
+    "name": "سیمان بورس کالا (پوزولانی)",
+    "symbols": [
+      "ستران",
+      "سآبیک",
+      "ساوه",
+      "سمازن",
+      "سپاها",
+      "سصوفی",
+      "سهگمت",
+      "سرود",
+      "سهرمز",
+      "سشرق",
+      "ساروم",
+      "سبجنو",
+      "سخوز",
+      "سخزر",
+      "سفانو",
+      "سمتاز",
+      "سکرما",
+      "ساربیل",
+      "سباقر",
+      "ساراب",
+      "سشمال",
+      "اردستان",
+      "سمهریز",
+      "سجام",
+      "سقاین",
+      "سخاش",
+      "سدشت",
+      "سصفها",
+      "سبزوا",
+      "سفار",
+      "سیلام",
+      "سکرد",
+      "سبهان",
+      "ساروج",
+      "سغرب",
+      "سکارون",
+      "سدور",
+      "سلار",
+      "سنیر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/cement"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-40",
+    "position": 40,
+    "name": "کلینکر صادراتی",
+    "symbols": [
+      "سآبیک",
+      "ساوه",
+      "سخوز",
+      "سپاها",
+      "سمازن",
+      "ساروم",
+      "سرود",
+      "سبجنو",
+      "سباقر",
+      "ساروج",
+      "سفانو",
+      "ساراب",
+      "اردستان",
+      "سجام",
+      "سمهریز",
+      "سغرب",
+      "سبزوا",
+      "سیلام",
+      "سصفها",
+      "سکارون",
+      "سدشت",
+      "سفار",
+      "سدور",
+      "سبهان",
+      "سنیر",
+      "سلار",
+      "سصوفی",
+      "سکرد",
+      "سقاین",
+      "ساربیل",
+      "سخاش"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/clinker"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-41",
+    "position": 41,
+    "name": "نفت برنت",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان"
+    ],
+    "review_sources": [
+      "https://fundai.ir/company/shapna/peers"
+    ],
+    "source_url": "https://www.ice.com/products/219/Brent-Crude-Futures/data?marketId=6018423"
+  },
+  {
+    "key": "commodity-42",
+    "position": 42,
+    "name": "نفت گاز (گازوئیل) فوب خلیج فارس",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/gasoil"
+    ],
+    "source_url": "https://commodityscope.com/prices/arab-gulf-10ppm-gasoil"
+  },
+  {
+    "key": "commodity-43",
+    "position": 43,
+    "name": "کائوچو طبیعی TSR20",
+    "symbols": [
+      "پکرمان",
+      "پیزد",
+      "پکویر",
+      "پارتا",
+      "پتایر",
+      "پاسا",
+      "پسهند"
+    ],
+    "review_sources": [
+      "https://fundai.ir/industries/tire"
+    ],
+    "source_url": "https://www.sgx.com/derivatives/products/sicom-rubber"
+  },
+  {
+    "key": "commodity-44",
+    "position": 44,
+    "name": "کائوچو مصنوعی SBR",
+    "symbols": [
+      "پکرمان",
+      "پیزد",
+      "پکویر",
+      "پارتا",
+      "پتایر",
+      "پاسا",
+      "پسهند"
+    ],
+    "review_sources": [
+      "https://fundai.ir/industries/tire"
+    ],
+    "source_url": "https://www.icis.com/compliance/reports/styrene-butadiene-rubber-price-report/"
+  },
+  {
+    "key": "commodity-45",
+    "position": 45,
+    "name": "دوده صنعتی بورس‌کالا",
+    "symbols": [
+      "شکربن",
+      "شدوص",
+      "پکرمان",
+      "پیزد",
+      "پکویر",
+      "پارتا",
+      "پتایر",
+      "پاسا",
+      "پسهند"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/carbon-black",
+      "https://fundai.ir/industries/tire"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-46",
+    "position": 46,
+    "name": "زغال‌سنگ کک‌شو استرالیا",
+    "symbols": [
+      "ذوب",
+      "کطبس",
+      "کزغال",
+      "کپرور",
+      "کشرق"
+    ],
+    "review_sources": [
+      "https://hamedsaghafi.com/fa/list-of-tehran-stock-exchange-symbols/"
+    ],
+    "source_url": "https://commodityscope.com/prices/coking-coal"
+  },
+  {
+    "key": "commodity-47",
+    "position": 47,
+    "name": "شیرخام مصوب",
+    "symbols": [
+      "غپاک",
+      "غشاذر",
+      "غپاذر",
+      "غگلپا",
+      "غگیلا",
+      "غگلستا",
+      "غشان",
+      "غالبر",
+      "زفکا",
+      "زشگزا",
+      "زملارد",
+      "زمگسا",
+      "زگلدشت",
+      "زفارس"
+    ],
+    "review_sources": [
+      "https://fundai.ir/company/ghepak/peers",
+      "https://fundai.ir/company/zafka/peers"
+    ],
+    "source_url": "https://newsmedia.tasnimnews.ir/fa/news/1405/08/27/3752012/%D9%82%DB%8C%D9%85%D8%AA-%D8%AC%D8%AF%DB%8C%D8%AF-%D8%B4%DB%8C%D8%B1-%D8%AE%D8%A7%D9%85-%D8%AA%D8%B9%DB%8C%DB%8C%D9%86-%D8%B4%D8%AF"
+  },
+  {
+    "key": "commodity-48",
+    "position": 48,
+    "name": "شکر مصوب",
+    "symbols": [
+      "قصفها",
+      "قهکمت",
+      "قپیرا",
+      "قچار",
+      "قشهد",
+      "قمرو",
+      "قزوین",
+      "قشیر",
+      "قلرست",
+      "قنیشا",
+      "قثابت",
+      "نیشکر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/sugar"
+    ],
+    "source_url": "https://codalflow.ir/market/sugar"
+  },
+  {
+    "key": "commodity-49",
+    "position": 49,
+    "name": "چغندر مصوب",
+    "symbols": [
+      "قصفها",
+      "قهکمت",
+      "قپیرا",
+      "قچار",
+      "قشهد",
+      "قمرو",
+      "قزوین",
+      "قشیر",
+      "قلرست",
+      "قنیشا",
+      "قثابت",
+      "نیشکر"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/sugar"
+    ],
+    "source_url": "https://hoghogh.ai/circulars/c-890dba53"
+  },
+  {
+    "key": "commodity-50",
+    "position": 50,
+    "name": "LAB بورس‌کالا",
+    "symbols": [
+      "شیران",
+      "پاکشو",
+      "شپاکسا",
+      "شگل",
+      "شوینده"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/lab"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-51",
+    "position": 51,
+    "name": "نفتا بورس انرژی",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان",
+      "نوری",
+      "بوعلی",
+      "شاراک"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market"
+    ],
+    "source_url": "https://iee.ir/"
+  },
+  {
+    "key": "commodity-52",
+    "position": 52,
+    "name": "نفتا فوب خلیج فارس",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان",
+      "نوری",
+      "بوعلی",
+      "شاراک"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market"
+    ],
+    "source_url": "https://commodityscope.com/markets/naphtha-arab-gulf-fob"
+  },
+  {
+    "key": "commodity-53",
+    "position": 53,
+    "name": "بنزین اکتان 95 سنگاپور",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/gasoline"
+    ],
+    "source_url": "https://commodityscope.com/prices/singapore-gasoline-95"
+  },
+  {
+    "key": "commodity-54",
+    "position": 54,
+    "name": "بنزین اکتان 95  فوب خلیج فارس",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/gasoline"
+    ],
+    "source_url": "https://commodityscope.com/prices/arab-gulf-gasoline-95"
+  },
+  {
+    "key": "commodity-55",
+    "position": 55,
+    "name": "نفت کوره 180 فوب خلیج فارس",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/fuel-oil"
+    ],
+    "source_url": "https://commodityscope.com/prices/fuel-oil"
+  },
+  {
+    "key": "commodity-56",
+    "position": 56,
+    "name": "نفت کوره 380 فوب خلیج فارس",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/fuel-oil"
+    ],
+    "source_url": "https://commodityscope.com/prices/fuel-oil"
+  },
+  {
+    "key": "commodity-57",
+    "position": 57,
+    "name": "ABS بورس کالا",
+    "symbols": [
+      "شبصیر"
+    ],
+    "review_sources": [
+      "https://www.mahedpolymer.com/polymer-products/abs/"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-58",
+    "position": 58,
+    "name": "لوبکات بورس کالا",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شاوان",
+      "شسپا",
+      "شنفت",
+      "شرانل",
+      "شبهرن"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/base-oil",
+      "https://fundai.ir/company/iranol/report/raw-materials"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-59",
+    "position": 59,
+    "name": "وکیوم باتوم بورس کالا",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز",
+      "شسپا",
+      "شنفت",
+      "شرانل"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/bitumen",
+      "https://fundai.ir/company/iranol/report/raw-materials"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-60",
+    "position": 60,
+    "name": "قیر بورس کالا",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/bitumen"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-61",
+    "position": 61,
+    "name": "قیر فوب ایران",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/bitumen"
+    ],
+    "source_url": "https://www.argusmedia.com/-/media/project/argusmedia/mainsite/english/documents-and-files/methodology/argus-bitumen.pdf?rev=3ca36510f8074262b869c33317aad4b3"
+  },
+  {
+    "key": "commodity-62",
+    "position": 62,
+    "name": "گواهی سپرده قیر",
+    "symbols": [
+      "شپنا",
+      "شبندر",
+      "شتران",
+      "شبریز",
+      "شراز"
+    ],
+    "review_sources": [
+      "https://codalflow.ir/market/bitumen"
+    ],
+    "source_url": "https://www.ime.co.ir/"
+  },
+  {
+    "key": "commodity-63",
+    "position": 63,
+    "name": "نرخ خرید تضمینی برق",
+    "symbols": [
+      "بصبا",
+      "منجیل"
+    ],
+    "review_sources": [
+      "https://irrena.ir/images/satba-gov/sanctioned/03.pdf",
+      "https://petrochemiha.ir/منجیل-از-برنامههای-جدید-تولید-و-فروش-برق-رونمایی-کرد"
+    ],
+    "source_url": "https://irrena.ir/images/satba-gov/sanctioned/03.pdf"
+  }
+]
