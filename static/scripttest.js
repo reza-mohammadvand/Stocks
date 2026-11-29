@@ -4889,6 +4889,7 @@ const coveredCallColumns = {
     symbol: value => value || "—",
     base: value => value || "—",
     days: formatExpectationNumber,
+    expiryDate: value => value || "—",
     optionPrice: formatExpectationNumber,
     tradeValue: value => value === null ? "—" : formatExpectationNumber(value / 1_000_000, 2),
     costPercent: formatExpectationPercent,
@@ -4924,6 +4925,7 @@ function buildCoveredCallRows(payload) {
                     symbol: option.symbol,
                     base: base.base_symbol,
                     days,
+                    expiryDate: group.expiry_date || null,
                     optionPrice,
                     tradeValue: Number.isFinite(option.trade_value) && option.trade_value >= 0
                         ? option.trade_value
@@ -4975,6 +4977,8 @@ function renderCoveredCallStrategy() {
     const minDays = document.getElementById("covered-call-min-days");
     const maxDays = document.getElementById("covered-call-max-days");
     const minTradeValue = document.getElementById("covered-call-min-trade-value");
+    const minProfit = document.getElementById("covered-call-min-profit");
+    const minimumProfit = minProfit.value === "" ? null : minProfit.valueAsNumber;
     const hasDaysFilter = minDays.value !== "" || maxDays.value !== "";
     const minimum = minDays.value ? minDays.valueAsNumber : 0;
     const maximum = maxDays.value ? maxDays.valueAsNumber : Infinity;
@@ -4991,11 +4995,18 @@ function renderCoveredCallStrategy() {
         return;
     }
 
+    if (!minProfit.validity.valid || (minimumProfit !== null && !Number.isFinite(minimumProfit))) {
+        wrapper.hidden = true;
+        status.textContent = "حداقل درصد سود معتبر نیست.";
+        return;
+    }
+
     const rows = buildCoveredCallRows(marketExpectationsData).filter(row =>
         normalizeDashboardSearch(row.base).includes(baseQuery)
         && normalizeDashboardSearch(row.symbol).includes(optionQuery)
         && (!hasDaysFilter || (row.days !== null && row.days >= minimum && row.days <= maximum))
         && (minimumTradeValue === null || (row.tradeValue !== null && row.tradeValue >= minimumTradeValue))
+        && (minimumProfit === null || (Number.isFinite(row.profitPercent) && row.profitPercent >= minimumProfit))
     );
     if (coveredCallSort.key) rows.sort(compareCoveredCallRows);
 
@@ -6636,10 +6647,20 @@ function createCommoditySourceLink(item) {
     return link;
 }
 
-function createCommoditySymbol(symbol, tagName = "span") {
+function createCommoditySymbol(item, symbol, tagName = "span") {
     const tag = document.createElement(tagName);
     tag.className = "commodity-symbol-tag";
     tag.textContent = symbol;
+    const relation = item.symbol_relations?.[symbol];
+    if (relation === "direct" || relation === "inverse") {
+        tag.dataset.relation = relation;
+        tag.title = relation === "direct" ? "رابطهٔ مستقیم" : "رابطهٔ معکوس";
+        if (item.comparison_key) {
+            tag.title += relation === "direct"
+                ? `؛ افزایش نسبت قیمت به ${item.comparison_name} به نفع این نماد است`
+                : `؛ کاهش نسبت قیمت به ${item.comparison_name} به نفع این نماد است`;
+        }
+    }
     return tag;
 }
 
@@ -6648,9 +6669,31 @@ function showCommoditySymbols(item) {
     if (!dialog || dialog.open) return;
     document.getElementById("commodity-symbols-title").textContent = item.name;
     document.getElementById("commodity-symbols-list").replaceChildren(
-        ...item.symbols.map(symbol => createCommoditySymbol(symbol, "li"))
+        ...item.symbols.map(symbol => createCommoditySymbol(item, symbol, "li"))
     );
     dialog.showModal();
+}
+
+function createCommodityDailyChange(change, isRatio = false) {
+    const block = document.createElement("div");
+    block.className = "commodity-daily-change";
+    if (!change || change.days < 1) {
+        block.textContent = "تغییر —";
+        block.title = "سابقهٔ روز قبل برای مقایسه موجود نیست";
+        return block;
+    }
+    const amount = document.createElement("span");
+    amount.className = change.value > 0 ? "is-positive" : change.value < 0 ? "is-negative" : "";
+    const direction = change.value > 0 ? "↑" : change.value < 0 ? "↓" : "";
+    const delta = commodityPriceFormatter.format(Math.abs(change.value));
+    amount.textContent = change.value === 0 ? "بدون تغییر"
+        : `${direction} ${delta}${isRatio ? " واحد درصد" : ""} (${commodityPriceFormatter.format(Math.abs(change.percent))}٪)`;
+    const period = document.createElement("small");
+    const formatDate = value => commodityDateFormatter.format(new Date(value + "T12:00:00Z"));
+    period.textContent = `${formatDate(change.from_date)} تا ${formatDate(change.to_date)} · ${formatExpectationNumber(change.days)} روز`;
+    block.title = `مقدار قبلی: ${commodityPriceFormatter.format(change.previous_value)}${isRatio ? "٪" : ""}`;
+    block.append(amount, period);
+    return block;
 }
 
 function renderCommodityTable() {
@@ -6675,11 +6718,26 @@ function renderCommodityTable() {
         const price = row.insertCell();
         price.className = "commodity-price";
         if (Number.isFinite(item.price)) {
+            const quote = document.createElement("div");
+            quote.className = "commodity-quote-block";
             const value = document.createElement("strong");
             value.textContent = commodityPriceFormatter.format(item.price);
             const unit = document.createElement("small");
             unit.textContent = item.unit;
-            price.append(value, unit);
+            quote.append(value, unit, createCommodityDailyChange(item.price_change));
+            price.append(quote);
+            if (item.comparison_key) {
+                const ratio = document.createElement("div");
+                ratio.className = "commodity-quote-block commodity-inline-ratio";
+                ratio.title = `قیمت کامودیتی ÷ قیمت ${item.comparison_name} × ۱۰۰`;
+                const label = document.createElement("small");
+                label.textContent = `نسبت به ${item.comparison_name}`;
+                const ratioValue = document.createElement("strong");
+                ratioValue.textContent = Number.isFinite(item.relative_price_percent)
+                    ? formatExpectationPercent(item.relative_price_percent) : "—";
+                ratio.append(label, ratioValue, createCommodityDailyChange(item.ratio_change, true));
+                price.append(ratio);
+            }
             if (item.is_stale) price.title = "آخرین قیمت ذخیره‌شده";
         } else {
             price.textContent = "—";
@@ -6699,7 +6757,7 @@ function renderCommodityTable() {
         preview.className = "commodity-symbol-tags";
         preview.append(
             ...item.symbols.slice(0, COMMODITY_SYMBOL_PREVIEW_LIMIT).map(
-                symbol => createCommoditySymbol(symbol)
+                symbol => createCommoditySymbol(item, symbol)
             )
         );
         if (item.symbols.length > COMMODITY_SYMBOL_PREVIEW_LIMIT) {
@@ -6778,8 +6836,8 @@ const APP_TAB_ORDER = [
     "strategy-tab",
     "option-strategy-tab",
     "options-tab",
-    "watch-tab",
-    "commodities-tab"
+    "commodities-tab",
+    "watch-tab"
 ];
 let activeAppTabId = null;
 let heroImageTransitionToken = 0;

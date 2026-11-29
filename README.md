@@ -12,8 +12,8 @@ The dashboard has eight main tabs:
 - **Stock Strategy** applies enabled screening rules to current or archived rows.
 - **Option Strategy** shows a covered-call table with sortable columns and filters for symbols and days to expiry.
 - **Options** presents option-based market-expectation analysis.
-- **Markets** presents six intraday Tehran-market charts today and is structured to expand with currency, gold, silver, copper, and other cross-market data.
 - **Commodities** lists products and their related stock symbols, with latest available prices, dates, units, and source links.
+- **Markets** presents six intraday Tehran-market charts today and is structured to expand with currency, gold, silver, copper, and other cross-market data.
 
 The former Market and Bull Spread views are no longer shown in the interface. Their data retrieval, processing logic, and endpoints remain in the project for future use.
 
@@ -105,7 +105,10 @@ The Options and Option Strategy tabs share the same market-expectations response
 
 - Reads the commodity-to-symbol list from `data/commodity_catalog.json`.
 - Uses Iran Mercantile Exchange trade reports for the volume-weighted price on the latest available trade date. Other rows identify the price basis and provider individually.
+- Iranian power and naphtha prices come from Iran Energy Exchange. LME cash settlement prices prefer the exchange's official Cash Ask table, with Westmetall as a dated fallback. Certificate prices use Rahavard or BourseEye, Malaysian palm oil uses MPOC, Brent futures use Yahoo Finance, and the two agricultural FOB references use MOSTAGRO.
+- Unavailable international assessments link to their original publishers, including ICIS, Argus and Fastmarkets. These reference links do not provide a numeric feed. Access to some assessments requires a publisher subscription. Product grade, delivery basis, currency and publication date must match before a feed can populate that row.
 - Loads saved quotes from SQLite first. The dashboard server refreshes prices every hour, and the open dashboard reloads the commodity table on an hourly interval after the tab has been visited. The refresh button triggers an on-demand update. If a source fails, the last valid quote stays visible.
+- Stores each product's last received quote per market date in `commodity_daily_quotes`. Price changes compare against the latest earlier market date, so intraday updates keep the prior daily close as their baseline. Steel-product ratios appear beside prices and use the previous daily prices of both products. Changes show absolute and percentage differences and the actual date interval. Existing latest quotes seed the history when refreshed; comparisons remain unavailable until an earlier observation exists.
 - Shows numeric quotes and a source icon in a separate column. A dash in the price cell indicates that a numeric quote is unavailable, and the icon opens the product's reference page.
 
 ## Data endpoints

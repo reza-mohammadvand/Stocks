@@ -377,19 +377,9 @@ COMMODITY_CERTIFICATE_CONFIGS = (
     },
 )
 
-# Public reference pages for the exact series that lack a numeric feed.
-COMMODITY_SCOPE_REFERENCE_SERIES = {
-    "سنگ‌آهن ۶۲٪ CFR چین": "CS-STL-TSI-IRON-ORE-FINES-CFR-CHINA",
-    "اوره گرانول FOB خلیج‌فارس": "CS-D-UREA-ME-G",
-    "اوره گرانول FOB چین": "CS-W-UREA-CHN-G",
-    "نفت گاز (گازوئیل) فوب خلیج فارس": "CS-AG-GO10",
-    "زغال‌سنگ کک‌شو استرالیا": "CS-STL-TSI-PREMIUM-HARD-PHCC-FOB-AUSTRALIA",
-    "نفتا فوب خلیج فارس": "CS-AG-NAPH",
-    "بنزین اکتان 95 سنگاپور": "CS-SIN-MOG95",
-    "بنزین اکتان 95  فوب خلیج فارس": "CS-AG-MOG95",
-    "نفت کوره 180 فوب خلیج فارس": "CS-OIL-AG-HSFO180-FOB",
-    "نفت کوره 380 فوب خلیج فارس": "CS-AG-HSFO380",
-}
+LME_OFFICIAL_PRICES_URL = (
+    "https://www.lme.com/en/market-data/reports-and-data/lme-official-prices"
+)
 
 STOCK_CACHE_TTL_SECONDS = max(
     30,
@@ -1029,6 +1019,17 @@ def initialize_stock_database():
                     commodity_key TEXT PRIMARY KEY,
                     updated_at TEXT NOT NULL,
                     data_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS commodity_daily_quotes (
+                    commodity_key TEXT NOT NULL,
+                    market_date TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    data_json TEXT NOT NULL,
+                    PRIMARY KEY (commodity_key, market_date)
                 )
                 """
             )
@@ -4189,6 +4190,33 @@ def save_commodity_latest_quotes(quotes, updated_at=None):
         current_time = current_time.replace(tzinfo=IRAN_TIMEZONE)
     initialize_stock_database()
     with stock_database_connection() as connection:
+        daily_rows = []
+        # Preserve the previous latest quote when upgrading an existing database.
+        for row in connection.execute("SELECT * FROM commodity_latest_quotes"):
+            try:
+                item = json.loads(row["data_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if not isinstance(item, dict):
+                continue
+            market_date = commodity_market_date(item.get("market_time"))
+            if market_date:
+                daily_rows.append((row["commodity_key"], market_date, row["updated_at"], row["data_json"]))
+        daily_rows.extend(
+            (str(item["key"]), market_date, current_time.isoformat(),
+             json.dumps(item, ensure_ascii=False, separators=(",", ":")))
+            for item in valid_quotes
+            if (market_date := commodity_market_date(item.get("market_time")))
+        )
+        connection.executemany(
+            """
+            INSERT INTO commodity_daily_quotes VALUES (?, ?, ?, ?)
+            ON CONFLICT(commodity_key, market_date) DO UPDATE SET
+                updated_at = excluded.updated_at, data_json = excluded.data_json
+            WHERE excluded.updated_at >= commodity_daily_quotes.updated_at
+            """,
+            daily_rows,
+        )
         connection.executemany(
             """
             INSERT INTO commodity_latest_quotes (
@@ -4210,6 +4238,41 @@ def save_commodity_latest_quotes(quotes, updated_at=None):
                 for item in valid_quotes
             ],
         )
+
+
+def read_commodity_daily_quotes():
+    initialize_stock_database()
+    history = {}
+    with stock_database_connection() as connection:
+        rows = connection.execute(
+            "SELECT commodity_key, market_date, data_json FROM commodity_daily_quotes ORDER BY market_date"
+        ).fetchall()
+    for row in rows:
+        try:
+            item = json.loads(row["data_json"])
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(item, dict):
+            history.setdefault(row["commodity_key"], {})[row["market_date"]] = item
+    return history
+
+
+def commodity_previous_daily_quote(history, key, before_date):
+    dates = [day for day in history.get(key, {}) if before_date and day < before_date]
+    return history[key][max(dates)] if dates else {}
+
+
+def commodity_daily_change(value, previous_value, current_date, previous_date):
+    if value is None or previous_value is None or previous_value <= 0 or not current_date or not previous_date:
+        return None
+    return {
+        "value": value - previous_value,
+        "percent": (value / previous_value - 1) * 100,
+        "previous_value": previous_value,
+        "from_date": previous_date,
+        "to_date": current_date,
+        "days": (date.fromisoformat(current_date) - date.fromisoformat(previous_date)).days,
+    }
 
 
 STOCK_STRATEGY_METRICS = (
@@ -7106,6 +7169,46 @@ def commodity_html_rows(html):
     ]
 
 
+def parse_lme_official_quotes(html):
+    text = commodity_html_text(html)
+    date_match = re.search(r"Data valid for\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})", text)
+    if not date_match:
+        raise ValueError("تاریخ قیمت رسمی LME پیدا نشد.")
+    market_date = datetime.strptime(date_match[1], "%d %b %Y").date().isoformat()
+    names = {"Copper": "کاتد مس بورس فلزات لندن LME", "Zinc": "روی LME", "Lead": "سرب LME"}
+    for table in re.findall(r"<table\b[^>]*>(.*?)</table>", html, re.I | re.S):
+        rows = commodity_html_rows(table)
+        if not rows or "Cash" not in " ".join(rows[0]):
+            continue
+        quotes = {}
+        for row in rows:
+            if len(row) < 3 or row[0] not in names:
+                continue
+            price = commodity_number(row[2])
+            if price is not None:
+                quotes[names[row[0]]] = {
+                    "price": price,
+                    "unit": "دلار/تن",
+                    "market_time": market_date,
+                    "source": "London Metal Exchange",
+                    "source_url": LME_OFFICIAL_PRICES_URL,
+                    "basis": "قیمت رسمی تسویه نقدی LME (Cash Ask)",
+                }
+        if quotes:
+            return quotes
+    raise ValueError("جدول قیمت رسمی تسویه نقدی LME پیدا نشد.")
+
+
+def fetch_lme_official_quotes():
+    response = requests.get(
+        LME_OFFICIAL_PRICES_URL,
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    return parse_lme_official_quotes(response.text)
+
+
 def fetch_lme_commodity_quotes():
     # Published cash settlement quotes for all three metals on one public page.
     url = "https://www.westmetall.com/en/markdaten.php"
@@ -7227,6 +7330,7 @@ def fetch_commodity_price_feeds(*, ime_lookback=21):
             ),
         },
         "lme": fetch_lme_commodity_quotes,
+        "lme-official": fetch_lme_official_quotes,
         "brent": lambda: {
             "نفت برنت": fetch_yahoo_commodity_quote(
                 "BZ=F", "دلار/بشکه", "https://finance.yahoo.com/quote/BZ=F/"
@@ -7265,21 +7369,68 @@ def fetch_commodity_price_feeds(*, ime_lookback=21):
     return merge_commodity_feed_quotes(feed_results[feed] for feed in jobs if feed in feed_results)
 
 
-def build_commodity_payload(saved, fresh=None):
+def build_commodity_payload(saved, fresh=None, history=None):
+    comparison_names = {item["key"]: item["name"] for item in load_commodity_catalog()}
+    history = {key: dict(days) for key, days in (history or {}).items()}
+    for key, quote in saved.items():
+        if market_date := commodity_market_date(quote.get("market_time")):
+            history.setdefault(key, {})[market_date] = quote
     rows = []
     for item in load_commodity_catalog():
         key = item["key"]
         quote = saved.get(key, {})
         market_date = commodity_market_date(quote.get("market_time"))
-        reference_series = COMMODITY_SCOPE_REFERENCE_SERIES.get(item["name"])
+        comparison_key = item.get("comparison_key")
+        benchmark = saved.get(comparison_key, {})
+        benchmark_date = commodity_market_date(benchmark.get("market_time"))
+        price = commodity_number(quote.get("price"))
+        benchmark_price = commodity_number(benchmark.get("price"))
+        relative_price_percent = None
+        previous_quote = commodity_previous_daily_quote(history, key, market_date)
+        previous_price = None
+        if previous_quote.get("unit") == quote.get("unit"):
+            previous_price = commodity_number(previous_quote.get("price"))
+        price_change = commodity_daily_change(
+            price, previous_price, market_date, commodity_market_date(previous_quote.get("market_time"))
+        )
+        ratio_change = None
+        ratio_date = None
+        if (
+            price is not None and price > 0
+            and benchmark_price is not None and benchmark_price > 0
+            and quote.get("unit") and quote["unit"] == benchmark.get("unit")
+        ):
+            relative_price_percent = price / benchmark_price * 100
+            if market_date and benchmark_date:
+                ratio_date = max(market_date, benchmark_date)
+            previous_base = commodity_previous_daily_quote(history, comparison_key, ratio_date)
+            previous_item = commodity_previous_daily_quote(history, key, ratio_date)
+            previous_base_price = commodity_number(previous_base.get("price"))
+            previous_item_price = commodity_number(previous_item.get("price"))
+            if (
+                previous_base_price and previous_item_price
+                and previous_item.get("unit") == previous_base.get("unit") == quote.get("unit")
+            ):
+                previous_ratio_date = max(
+                    commodity_market_date(previous_item.get("market_time")),
+                    commodity_market_date(previous_base.get("market_time")),
+                )
+                ratio_change = commodity_daily_change(
+                    relative_price_percent, previous_item_price / previous_base_price * 100,
+                    ratio_date, previous_ratio_date,
+                )
         rows.append({
             "key": key,
             "name": item["name"],
             "symbols": item["symbols"],
-            "reference_url": (
-                f"https://commodityscope.com/embed/{reference_series}"
-                if reference_series else item["source_url"]
-            ),
+            "symbol_relations": item.get("symbol_relations", {}),
+            "comparison_key": comparison_key,
+            "comparison_name": comparison_names.get(comparison_key),
+            "relative_price_percent": relative_price_percent,
+            "price_change": price_change,
+            "ratio_change": ratio_change,
+            "ratio_date": ratio_date,
+            "reference_url": item["source_url"],
             "price": quote.get("price"),
             "unit": quote.get("unit"),
             "market_date": market_date,
@@ -7298,7 +7449,9 @@ def get_commodity_prices(*, refresh=False, force=False):
     if not refresh:
         with commodity_cache_lock:
             previous = commodity_cache["data"]
-        return previous if previous is not None else build_commodity_payload(read_commodity_latest_quotes())
+        return previous if previous is not None else build_commodity_payload(
+            read_commodity_latest_quotes(), history=read_commodity_daily_quotes()
+        )
     if not commodity_refresh_lock.acquire(blocking=False):
         return {**get_commodity_prices(), "refreshing": True}
     try:
@@ -7326,7 +7479,7 @@ def get_commodity_prices(*, refresh=False, force=False):
             if quote_date and (not previous_date or quote_date >= previous_date):
                 fresh[key] = {**quote, "key": key, "market_time": quote_date}
         save_commodity_latest_quotes(fresh.values())
-        result = build_commodity_payload({**saved, **fresh}, fresh)
+        result = build_commodity_payload({**saved, **fresh}, fresh, read_commodity_daily_quotes())
         with commodity_cache_lock:
             commodity_cache.update(data=result, fetched_at=time.monotonic())
         return result

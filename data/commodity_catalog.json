@@ -22,11 +22,30 @@
       "ونیرو",
       "وهور"
     ],
+    "symbol_relations": {
+      "آبادا": "direct",
+      "بجهرم": "direct",
+      "بزاگرس": "direct",
+      "بصبا": "direct",
+      "بفجر": "direct",
+      "بکهنوج": "direct",
+      "بگیلان": "direct",
+      "بمپنا": "direct",
+      "بمولد": "direct",
+      "بپیوند": "direct",
+      "دماوند": "direct",
+      "شمس": "direct",
+      "منجیل": "direct",
+      "مبین": "direct",
+      "ومپنا": "direct",
+      "ونیرو": "direct",
+      "وهور": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/symbols",
       "https://hamedsaghafi.com/fa/list-of-tehran-stock-exchange-symbols/"
     ],
-    "source_url": "https://electrade.ir/"
+    "source_url": "https://www.iee.ir/"
   },
   {
     "key": "commodity-02",
@@ -39,6 +58,13 @@
       "مارون",
       "شاراک"
     ],
+    "symbol_relations": {
+      "جم": "direct",
+      "آریا": "direct",
+      "شکبیر": "direct",
+      "مارون": "direct",
+      "شاراک": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/polyethylene"
     ],
@@ -55,10 +81,17 @@
       "مارون",
       "شاراک"
     ],
+    "symbol_relations": {
+      "جم": "direct",
+      "آریا": "direct",
+      "شکبیر": "direct",
+      "مارون": "direct",
+      "شاراک": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/polyethylene"
     ],
-    "source_url": "https://www.chemorbis.com/en/resin-prices"
+    "source_url": "https://www.icis.com/compliance/reports/polyethylene-price-report/"
   },
   {
     "key": "commodity-04",
@@ -71,6 +104,13 @@
       "مارون",
       "شاراک"
     ],
+    "symbol_relations": {
+      "جم": "direct",
+      "آریا": "direct",
+      "شکبیر": "direct",
+      "مارون": "direct",
+      "شاراک": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/polyethylene"
     ],
@@ -84,10 +124,14 @@
       "فایرا",
       "آلومینا"
     ],
+    "symbol_relations": {
+      "فایرا": "inverse",
+      "آلومینا": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/aluminium"
     ],
-    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+    "source_url": "https://www.argusmedia.com/-/media/project/argusmedia/mainsite/english/documents-and-files/methodology/argus-non-ferrous-markets.ashx"
   },
   {
     "key": "commodity-06",
@@ -100,6 +144,13 @@
       "فمراد",
       "فالوم"
     ],
+    "symbol_relations": {
+      "فایرا": "direct",
+      "آلومینا": "direct",
+      "فنوال": "inverse",
+      "فمراد": "inverse",
+      "فالوم": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/aluminium"
     ],
@@ -107,6 +158,7 @@
   },
   {
     "key": "commodity-07",
+    "comparison_key": "commodity-12",
     "position": 7,
     "name": "ورق گرم بورس کالا",
     "symbols": [
@@ -114,6 +166,11 @@
       "فجر",
       "فوکا"
     ],
+    "symbol_relations": {
+      "فولاد": "direct",
+      "فجر": "inverse",
+      "فوکا": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/steel-sheet"
     ],
@@ -121,12 +178,17 @@
   },
   {
     "key": "commodity-08",
+    "comparison_key": "commodity-07",
     "position": 8,
     "name": "ورق سرد بورس کالا",
     "symbols": [
       "فولاد",
       "فجر"
     ],
+    "symbol_relations": {
+      "فولاد": "direct",
+      "فجر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/steel-sheet"
     ],
@@ -134,12 +196,17 @@
   },
   {
     "key": "commodity-09",
+    "comparison_key": "commodity-07",
     "position": 9,
     "name": "ورق گالوانیزه بورس کالا",
     "symbols": [
       "فولاد",
       "فجر"
     ],
+    "symbol_relations": {
+      "فولاد": "direct",
+      "فجر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/steel-sheet"
     ],
@@ -147,6 +214,7 @@
   },
   {
     "key": "commodity-10",
+    "comparison_key": "commodity-12",
     "position": 10,
     "name": "گواهی سپرده میلگرد",
     "symbols": [
@@ -156,6 +224,13 @@
       "فرود",
       "فپردیس"
     ],
+    "symbol_relations": {
+      "ذوب": "direct",
+      "کویر": "direct",
+      "فجهان": "direct",
+      "فرود": "direct",
+      "فپردیس": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/rebar"
     ],
@@ -163,6 +238,7 @@
   },
   {
     "key": "commodity-11",
+    "comparison_key": "commodity-12",
     "position": 11,
     "name": "میلگرد بورس کالا",
     "symbols": [
@@ -172,6 +248,13 @@
       "فرود",
       "فپردیس"
     ],
+    "symbol_relations": {
+      "ذوب": "direct",
+      "کویر": "direct",
+      "فجهان": "direct",
+      "فرود": "direct",
+      "فپردیس": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/rebar"
     ],
@@ -179,6 +262,7 @@
   },
   {
     "key": "commodity-12",
+    "comparison_key": "commodity-12",
     "position": 12,
     "name": "شمش بلوم و بیلت بورس کالا",
     "symbols": [
@@ -191,6 +275,16 @@
       "فسازان",
       "کگهر"
     ],
+    "symbol_relations": {
+      "کاوه": "direct",
+      "فخوز": "direct",
+      "ارفع": "direct",
+      "فخاس": "direct",
+      "سیسکو": "direct",
+      "فجهان": "direct",
+      "فسازان": "direct",
+      "کگهر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/billet"
     ],
@@ -198,6 +292,7 @@
   },
   {
     "key": "commodity-13",
+    "comparison_key": "commodity-12",
     "position": 13,
     "name": "آهن اسفنجی بورس کالا",
     "symbols": [
@@ -216,6 +311,22 @@
       "کگهر",
       "فولاد"
     ],
+    "symbol_relations": {
+      "فخوز": "inverse",
+      "فجهان": "direct",
+      "کاوه": "inverse",
+      "کچاد": "inverse",
+      "هرمز": "inverse",
+      "احیا": "direct",
+      "فخاس": "inverse",
+      "ارفع": "inverse",
+      "فصبا": "direct",
+      "فغدیر": "direct",
+      "سیسکو": "inverse",
+      "فسبزوار": "direct",
+      "کگهر": "direct",
+      "فولاد": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/sponge-iron"
     ],
@@ -223,6 +334,7 @@
   },
   {
     "key": "commodity-14",
+    "comparison_key": "commodity-12",
     "position": 14,
     "name": "گندله بورس کالا",
     "symbols": [
@@ -236,6 +348,17 @@
       "کنور",
       "فولاد"
     ],
+    "symbol_relations": {
+      "کگل": "direct",
+      "فخوز": "inverse",
+      "کگهر": "direct",
+      "کچاد": "direct",
+      "سیسکو": "direct",
+      "فغدیر": "direct",
+      "فخاس": "inverse",
+      "کنور": "direct",
+      "فولاد": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/pellet"
     ],
@@ -243,6 +366,7 @@
   },
   {
     "key": "commodity-15",
+    "comparison_key": "commodity-12",
     "position": 15,
     "name": "کنسانتره بورس کالا",
     "symbols": [
@@ -251,6 +375,12 @@
       "کگهر",
       "سیسکو"
     ],
+    "symbol_relations": {
+      "کگل": "direct",
+      "کچاد": "direct",
+      "کگهر": "direct",
+      "سیسکو": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/iron-concentrate"
     ],
@@ -258,6 +388,7 @@
   },
   {
     "key": "commodity-16",
+    "comparison_key": "commodity-12",
     "position": 16,
     "name": "سنگ آهن بورس کالا",
     "symbols": [
@@ -267,6 +398,13 @@
       "کگل",
       "کچاد"
     ],
+    "symbol_relations": {
+      "کگهر": "direct",
+      "کنور": "direct",
+      "سیسکو": "direct",
+      "کگل": "direct",
+      "کچاد": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/iron-ore",
       "https://codalflow.ir/market/iron-concentrate"
@@ -280,6 +418,9 @@
     "symbols": [
       "اروند"
     ],
+    "symbol_relations": {
+      "اروند": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/pvc"
     ],
@@ -292,10 +433,13 @@
     "symbols": [
       "اروند"
     ],
+    "symbol_relations": {
+      "اروند": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/pvc"
     ],
-    "source_url": "https://www.chemorbis.com/en/resin-prices"
+    "source_url": "https://www.icis.com/compliance/commodities/polyvinyl-chloride/"
   },
   {
     "key": "commodity-19",
@@ -305,6 +449,10 @@
       "فملی",
       "فباهنر"
     ],
+    "symbol_relations": {
+      "فملی": "direct",
+      "فباهنر": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/copper-products"
     ],
@@ -329,6 +477,12 @@
       "بکام",
       "بکابل"
     ],
+    "symbol_relations": {
+      "فملی": "direct",
+      "فباهنر": "direct",
+      "بکام": "inverse",
+      "بکابل": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/copper-products"
     ],
@@ -342,10 +496,14 @@
       "فملی",
       "فباهنر"
     ],
+    "symbol_relations": {
+      "فملی": "direct",
+      "فباهنر": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/copper-products"
     ],
-    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+    "source_url": "https://www.lme.com/en/market-data/reports-and-data/lme-official-prices"
   },
   {
     "key": "commodity-22",
@@ -356,6 +514,11 @@
       "نوری",
       "شگویا"
     ],
+    "symbol_relations": {
+      "بوعلی": "direct",
+      "نوری": "direct",
+      "شگویا": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/paraxylene"
     ],
@@ -375,6 +538,16 @@
       "فزرین",
       "کیمیا"
     ],
+    "symbol_relations": {
+      "فاسمین": "direct",
+      "فگستر": "direct",
+      "فرآور": "direct",
+      "فسرب": "direct",
+      "کبافق": "direct",
+      "فتوسا": "direct",
+      "فزرین": "direct",
+      "کیمیا": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/zinc"
     ],
@@ -394,10 +567,20 @@
       "فزرین",
       "کیمیا"
     ],
+    "symbol_relations": {
+      "فاسمین": "direct",
+      "فگستر": "direct",
+      "فرآور": "direct",
+      "فسرب": "direct",
+      "کبافق": "direct",
+      "فتوسا": "direct",
+      "فزرین": "direct",
+      "کیمیا": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/zinc"
     ],
-    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+    "source_url": "https://www.lme.com/en/market-data/reports-and-data/lme-official-prices"
   },
   {
     "key": "commodity-25",
@@ -410,10 +593,17 @@
       "کیمیا",
       "کبافق"
     ],
+    "symbol_relations": {
+      "فسرب": "direct",
+      "فزرین": "direct",
+      "فتوسا": "direct",
+      "کیمیا": "direct",
+      "کبافق": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/zinc-lead-concentrate"
     ],
-    "source_url": "https://www.lme.com/en/Market-data/Reports-and-data/LME-Official-Prices"
+    "source_url": "https://www.lme.com/en/market-data/reports-and-data/lme-official-prices"
   },
   {
     "key": "commodity-26",
@@ -433,6 +623,20 @@
       "ارفع",
       "فخاس"
     ],
+    "symbol_relations": {
+      "کگل": "direct",
+      "کچاد": "direct",
+      "کگهر": "direct",
+      "کنور": "direct",
+      "سیسکو": "direct",
+      "فخوز": "inverse",
+      "فولاد": "inverse",
+      "ذوب": "inverse",
+      "فجهان": "inverse",
+      "کاوه": "inverse",
+      "ارفع": "inverse",
+      "فخاس": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/iron-ore",
       "https://codalflow.ir/market/iron-concentrate",
@@ -449,6 +653,11 @@
       "شخارک",
       "شفن"
     ],
+    "symbol_relations": {
+      "زاگرس": "direct",
+      "شخارک": "direct",
+      "شفن": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/methanol"
     ],
@@ -464,10 +673,16 @@
       "کرماشا",
       "خراسان"
     ],
+    "symbol_relations": {
+      "شپدیس": "direct",
+      "شیراز": "direct",
+      "کرماشا": "direct",
+      "خراسان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/urea"
     ],
-    "source_url": "https://commodityscope.com/markets/urea-middle-east-fob"
+    "source_url": "https://www.argusmedia.com/de/-/media/project/argusmedia/mainsite/english/documents-and-files/methodology/argus-nitrogen.pdf?hash=98A4CA20B18BEAF5527E5BBA264FF194&la=de&rev=-1"
   },
   {
     "key": "commodity-29",
@@ -479,10 +694,16 @@
       "کرماشا",
       "خراسان"
     ],
+    "symbol_relations": {
+      "شپدیس": "direct",
+      "شیراز": "direct",
+      "کرماشا": "direct",
+      "خراسان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/urea"
     ],
-    "source_url": "https://commodityscope.com/prices/urea"
+    "source_url": "https://www.argusmedia.com/de/-/media/project/argusmedia/mainsite/english/documents-and-files/methodology/argus-nitrogen.pdf?hash=98A4CA20B18BEAF5527E5BBA264FF194&la=de&rev=-1"
   },
   {
     "key": "commodity-30",
@@ -494,10 +715,16 @@
       "کرماشا",
       "خراسان"
     ],
+    "symbol_relations": {
+      "شپدیس": "direct",
+      "شیراز": "direct",
+      "کرماشا": "direct",
+      "خراسان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/urea"
     ],
-    "source_url": "https://commodityscope.com/markets/urea-iran-fob"
+    "source_url": "https://www.argusmedia.com/de/-/media/project/argusmedia/mainsite/english/documents-and-files/methodology/argus-nitrogen.pdf?hash=98A4CA20B18BEAF5527E5BBA264FF194&la=de&rev=-1"
   },
   {
     "key": "commodity-31",
@@ -509,10 +736,16 @@
       "شرانل",
       "شبهرن"
     ],
+    "symbol_relations": {
+      "شسپا": "direct",
+      "شنفت": "direct",
+      "شرانل": "direct",
+      "شبهرن": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/base-oil"
     ],
-    "source_url": "https://codalflow.ir/market/base-oil"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-base-oils"
   },
   {
     "key": "commodity-32",
@@ -524,6 +757,12 @@
       "شرانل",
       "شبهرن"
     ],
+    "symbol_relations": {
+      "شسپا": "direct",
+      "شنفت": "direct",
+      "شرانل": "direct",
+      "شبهرن": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/base-oil"
     ],
@@ -545,6 +784,18 @@
       "زگلدشت",
       "زفارس"
     ],
+    "symbol_relations": {
+      "غدانه": "inverse",
+      "سپید": "inverse",
+      "سیمرغ": "inverse",
+      "زماهان": "inverse",
+      "زفکا": "inverse",
+      "زشگزا": "inverse",
+      "زملارد": "inverse",
+      "زمگسا": "inverse",
+      "زگلدشت": "inverse",
+      "زفارس": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/company/zafka/peers",
       "https://fundai.ir/company/zshagza/peers"
@@ -560,6 +811,11 @@
       "غبشهر",
       "غمارگ"
     ],
+    "symbol_relations": {
+      "غکورش": "inverse",
+      "غبشهر": "inverse",
+      "غمارگ": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/industries/food"
     ],
@@ -574,6 +830,11 @@
       "غبشهر",
       "غمارگ"
     ],
+    "symbol_relations": {
+      "غکورش": "inverse",
+      "غبشهر": "inverse",
+      "غمارگ": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/industries/food"
     ],
@@ -598,6 +859,21 @@
       "زگلدشت",
       "زفارس"
     ],
+    "symbol_relations": {
+      "غکورش": "inverse",
+      "غبشهر": "inverse",
+      "غمارگ": "inverse",
+      "غدانه": "inverse",
+      "سپید": "inverse",
+      "سیمرغ": "inverse",
+      "زماهان": "inverse",
+      "زفکا": "inverse",
+      "زشگزا": "inverse",
+      "زملارد": "inverse",
+      "زمگسا": "inverse",
+      "زگلدشت": "inverse",
+      "زفارس": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/industries/food",
       "https://fundai.ir/company/zafka/peers"
@@ -649,6 +925,47 @@
       "سلار",
       "سنیر"
     ],
+    "symbol_relations": {
+      "ستران": "direct",
+      "سآبیک": "direct",
+      "ساوه": "direct",
+      "سمازن": "direct",
+      "سپاها": "direct",
+      "سصوفی": "direct",
+      "سهگمت": "direct",
+      "سرود": "direct",
+      "سهرمز": "direct",
+      "سشرق": "direct",
+      "ساروم": "direct",
+      "سبجنو": "direct",
+      "سخوز": "direct",
+      "سخزر": "direct",
+      "سفانو": "direct",
+      "سمتاز": "direct",
+      "سکرما": "direct",
+      "ساربیل": "direct",
+      "سباقر": "direct",
+      "ساراب": "direct",
+      "سشمال": "direct",
+      "اردستان": "direct",
+      "سمهریز": "direct",
+      "سجام": "direct",
+      "سقاین": "direct",
+      "سخاش": "direct",
+      "سدشت": "direct",
+      "سصفها": "direct",
+      "سبزوا": "direct",
+      "سفار": "direct",
+      "سیلام": "direct",
+      "سکرد": "direct",
+      "سبهان": "direct",
+      "ساروج": "direct",
+      "سغرب": "direct",
+      "سکارون": "direct",
+      "سدور": "direct",
+      "سلار": "direct",
+      "سنیر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/cement"
     ],
@@ -699,6 +1016,47 @@
       "سلار",
       "سنیر"
     ],
+    "symbol_relations": {
+      "ستران": "direct",
+      "سآبیک": "direct",
+      "ساوه": "direct",
+      "سمازن": "direct",
+      "سپاها": "direct",
+      "سصوفی": "direct",
+      "سهگمت": "direct",
+      "سرود": "direct",
+      "سهرمز": "direct",
+      "سشرق": "direct",
+      "ساروم": "direct",
+      "سبجنو": "direct",
+      "سخوز": "direct",
+      "سخزر": "direct",
+      "سفانو": "direct",
+      "سمتاز": "direct",
+      "سکرما": "direct",
+      "ساربیل": "direct",
+      "سباقر": "direct",
+      "ساراب": "direct",
+      "سشمال": "direct",
+      "اردستان": "direct",
+      "سمهریز": "direct",
+      "سجام": "direct",
+      "سقاین": "direct",
+      "سخاش": "direct",
+      "سدشت": "direct",
+      "سصفها": "direct",
+      "سبزوا": "direct",
+      "سفار": "direct",
+      "سیلام": "direct",
+      "سکرد": "direct",
+      "سبهان": "direct",
+      "ساروج": "direct",
+      "سغرب": "direct",
+      "سکارون": "direct",
+      "سدور": "direct",
+      "سلار": "direct",
+      "سنیر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/cement"
     ],
@@ -749,6 +1107,47 @@
       "سلار",
       "سنیر"
     ],
+    "symbol_relations": {
+      "ستران": "direct",
+      "سآبیک": "direct",
+      "ساوه": "direct",
+      "سمازن": "direct",
+      "سپاها": "direct",
+      "سصوفی": "direct",
+      "سهگمت": "direct",
+      "سرود": "direct",
+      "سهرمز": "direct",
+      "سشرق": "direct",
+      "ساروم": "direct",
+      "سبجنو": "direct",
+      "سخوز": "direct",
+      "سخزر": "direct",
+      "سفانو": "direct",
+      "سمتاز": "direct",
+      "سکرما": "direct",
+      "ساربیل": "direct",
+      "سباقر": "direct",
+      "ساراب": "direct",
+      "سشمال": "direct",
+      "اردستان": "direct",
+      "سمهریز": "direct",
+      "سجام": "direct",
+      "سقاین": "direct",
+      "سخاش": "direct",
+      "سدشت": "direct",
+      "سصفها": "direct",
+      "سبزوا": "direct",
+      "سفار": "direct",
+      "سیلام": "direct",
+      "سکرد": "direct",
+      "سبهان": "direct",
+      "ساروج": "direct",
+      "سغرب": "direct",
+      "سکارون": "direct",
+      "سدور": "direct",
+      "سلار": "direct",
+      "سنیر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/cement"
     ],
@@ -791,6 +1190,39 @@
       "ساربیل",
       "سخاش"
     ],
+    "symbol_relations": {
+      "سآبیک": "direct",
+      "ساوه": "direct",
+      "سخوز": "direct",
+      "سپاها": "direct",
+      "سمازن": "direct",
+      "ساروم": "direct",
+      "سرود": "direct",
+      "سبجنو": "direct",
+      "سباقر": "direct",
+      "ساروج": "direct",
+      "سفانو": "direct",
+      "ساراب": "direct",
+      "اردستان": "direct",
+      "سجام": "direct",
+      "سمهریز": "direct",
+      "سغرب": "direct",
+      "سبزوا": "direct",
+      "سیلام": "direct",
+      "سصفها": "direct",
+      "سکارون": "direct",
+      "سدشت": "direct",
+      "سفار": "direct",
+      "سدور": "direct",
+      "سبهان": "direct",
+      "سنیر": "direct",
+      "سلار": "direct",
+      "سصوفی": "direct",
+      "سکرد": "direct",
+      "سقاین": "direct",
+      "ساربیل": "direct",
+      "سخاش": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/clinker"
     ],
@@ -808,6 +1240,14 @@
       "شراز",
       "شاوان"
     ],
+    "symbol_relations": {
+      "شپنا": "inverse",
+      "شبندر": "inverse",
+      "شتران": "inverse",
+      "شبریز": "inverse",
+      "شراز": "inverse",
+      "شاوان": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/company/shapna/peers"
     ],
@@ -825,10 +1265,18 @@
       "شراز",
       "شاوان"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/gasoil"
     ],
-    "source_url": "https://commodityscope.com/prices/arab-gulf-10ppm-gasoil"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-asia-pacific-products"
   },
   {
     "key": "commodity-43",
@@ -843,6 +1291,15 @@
       "پاسا",
       "پسهند"
     ],
+    "symbol_relations": {
+      "پکرمان": "inverse",
+      "پیزد": "inverse",
+      "پکویر": "inverse",
+      "پارتا": "inverse",
+      "پتایر": "inverse",
+      "پاسا": "inverse",
+      "پسهند": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/industries/tire"
     ],
@@ -861,10 +1318,19 @@
       "پاسا",
       "پسهند"
     ],
+    "symbol_relations": {
+      "پکرمان": "inverse",
+      "پیزد": "inverse",
+      "پکویر": "inverse",
+      "پارتا": "inverse",
+      "پتایر": "inverse",
+      "پاسا": "inverse",
+      "پسهند": "inverse"
+    },
     "review_sources": [
       "https://fundai.ir/industries/tire"
     ],
-    "source_url": "https://www.icis.com/compliance/reports/styrene-butadiene-rubber-price-report/"
+    "source_url": "https://www.ime.co.ir/"
   },
   {
     "key": "commodity-45",
@@ -881,6 +1347,17 @@
       "پاسا",
       "پسهند"
     ],
+    "symbol_relations": {
+      "شکربن": "direct",
+      "شدوص": "direct",
+      "پکرمان": "inverse",
+      "پیزد": "inverse",
+      "پکویر": "inverse",
+      "پارتا": "inverse",
+      "پتایر": "inverse",
+      "پاسا": "inverse",
+      "پسهند": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/carbon-black",
       "https://fundai.ir/industries/tire"
@@ -898,10 +1375,17 @@
       "کپرور",
       "کشرق"
     ],
+    "symbol_relations": {
+      "ذوب": "inverse",
+      "کطبس": "direct",
+      "کزغال": "direct",
+      "کپرور": "direct",
+      "کشرق": "direct"
+    },
     "review_sources": [
       "https://hamedsaghafi.com/fa/list-of-tehran-stock-exchange-symbols/"
     ],
-    "source_url": "https://commodityscope.com/prices/coking-coal"
+    "source_url": "https://energy.spglobal.com/steel-markets-daily"
   },
   {
     "key": "commodity-47",
@@ -923,6 +1407,22 @@
       "زگلدشت",
       "زفارس"
     ],
+    "symbol_relations": {
+      "غپاک": "inverse",
+      "غشاذر": "inverse",
+      "غپاذر": "inverse",
+      "غگلپا": "inverse",
+      "غگیلا": "inverse",
+      "غگلستا": "inverse",
+      "غشان": "inverse",
+      "غالبر": "inverse",
+      "زفکا": "direct",
+      "زشگزا": "direct",
+      "زملارد": "direct",
+      "زمگسا": "direct",
+      "زگلدشت": "direct",
+      "زفارس": "direct"
+    },
     "review_sources": [
       "https://fundai.ir/company/ghepak/peers",
       "https://fundai.ir/company/zafka/peers"
@@ -947,6 +1447,20 @@
       "قثابت",
       "نیشکر"
     ],
+    "symbol_relations": {
+      "قصفها": "direct",
+      "قهکمت": "direct",
+      "قپیرا": "direct",
+      "قچار": "direct",
+      "قشهد": "direct",
+      "قمرو": "direct",
+      "قزوین": "direct",
+      "قشیر": "direct",
+      "قلرست": "direct",
+      "قنیشا": "direct",
+      "قثابت": "direct",
+      "نیشکر": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/sugar"
     ],
@@ -970,6 +1484,20 @@
       "قثابت",
       "نیشکر"
     ],
+    "symbol_relations": {
+      "قصفها": "inverse",
+      "قهکمت": "inverse",
+      "قپیرا": "inverse",
+      "قچار": "inverse",
+      "قشهد": "inverse",
+      "قمرو": "inverse",
+      "قزوین": "inverse",
+      "قشیر": "inverse",
+      "قلرست": "inverse",
+      "قنیشا": "inverse",
+      "قثابت": "inverse",
+      "نیشکر": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/sugar"
     ],
@@ -986,6 +1514,13 @@
       "شگل",
       "شوینده"
     ],
+    "symbol_relations": {
+      "شیران": "direct",
+      "پاکشو": "inverse",
+      "شپاکسا": "inverse",
+      "شگل": "inverse",
+      "شوینده": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/lab"
     ],
@@ -1006,10 +1541,21 @@
       "بوعلی",
       "شاراک"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct",
+      "نوری": "inverse",
+      "بوعلی": "inverse",
+      "شاراک": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market"
     ],
-    "source_url": "https://iee.ir/"
+    "source_url": "https://www.iee.ir/"
   },
   {
     "key": "commodity-52",
@@ -1026,10 +1572,21 @@
       "بوعلی",
       "شاراک"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct",
+      "نوری": "inverse",
+      "بوعلی": "inverse",
+      "شاراک": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market"
     ],
-    "source_url": "https://commodityscope.com/markets/naphtha-arab-gulf-fob"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-asia-pacific-products"
   },
   {
     "key": "commodity-53",
@@ -1043,10 +1600,18 @@
       "شراز",
       "شاوان"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/gasoline"
     ],
-    "source_url": "https://commodityscope.com/prices/singapore-gasoline-95"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-asia-pacific-products"
   },
   {
     "key": "commodity-54",
@@ -1060,10 +1625,18 @@
       "شراز",
       "شاوان"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/gasoline"
     ],
-    "source_url": "https://commodityscope.com/prices/arab-gulf-gasoline-95"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-asia-pacific-products"
   },
   {
     "key": "commodity-55",
@@ -1077,10 +1650,18 @@
       "شراز",
       "شاوان"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/fuel-oil"
     ],
-    "source_url": "https://commodityscope.com/prices/fuel-oil"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-asia-pacific-products"
   },
   {
     "key": "commodity-56",
@@ -1094,10 +1675,18 @@
       "شراز",
       "شاوان"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/fuel-oil"
     ],
-    "source_url": "https://commodityscope.com/prices/fuel-oil"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-asia-pacific-products"
   },
   {
     "key": "commodity-57",
@@ -1106,6 +1695,9 @@
     "symbols": [
       "شبصیر"
     ],
+    "symbol_relations": {
+      "شبصیر": "direct"
+    },
     "review_sources": [
       "https://www.mahedpolymer.com/polymer-products/abs/"
     ],
@@ -1127,6 +1719,18 @@
       "شرانل",
       "شبهرن"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct",
+      "شاوان": "direct",
+      "شسپا": "inverse",
+      "شنفت": "inverse",
+      "شرانل": "inverse",
+      "شبهرن": "inverse"
+    },
     "review_sources": [
       "https://codalflow.ir/market/base-oil",
       "https://fundai.ir/company/iranol/report/raw-materials"
@@ -1147,6 +1751,13 @@
       "شنفت",
       "شرانل"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/bitumen",
       "https://fundai.ir/company/iranol/report/raw-materials"
@@ -1164,6 +1775,13 @@
       "شبریز",
       "شراز"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/bitumen"
     ],
@@ -1180,10 +1798,17 @@
       "شبریز",
       "شراز"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/bitumen"
     ],
-    "source_url": "https://www.argusmedia.com/-/media/project/argusmedia/mainsite/english/documents-and-files/methodology/argus-bitumen.pdf?rev=3ca36510f8074262b869c33317aad4b3"
+    "source_url": "https://www.argusmedia.com/en/solutions/products/argus-bitumen"
   },
   {
     "key": "commodity-62",
@@ -1196,6 +1821,13 @@
       "شبریز",
       "شراز"
     ],
+    "symbol_relations": {
+      "شپنا": "direct",
+      "شبندر": "direct",
+      "شتران": "direct",
+      "شبریز": "direct",
+      "شراز": "direct"
+    },
     "review_sources": [
       "https://codalflow.ir/market/bitumen"
     ],
@@ -1209,6 +1841,10 @@
       "بصبا",
       "منجیل"
     ],
+    "symbol_relations": {
+      "بصبا": "direct",
+      "منجیل": "direct"
+    },
     "review_sources": [
       "https://irrena.ir/images/satba-gov/sanctioned/03.pdf",
       "https://petrochemiha.ir/منجیل-از-برنامههای-جدید-تولید-و-فروش-برق-رونمایی-کرد"

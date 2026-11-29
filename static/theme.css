@@ -3391,7 +3391,7 @@
 .dashboard-shell .commodity-table {
     --commodity-source-column-width: 54px;
     width: 100%;
-    min-width: 650px;
+    min-width: 1040px;
     table-layout: fixed;
     overflow: visible;
     border-collapse: separate;
@@ -3447,6 +3447,37 @@
     color: var(--copy);
     font-size: 15px;
     font-variant-numeric: tabular-nums;
+}
+
+.dashboard-shell .commodity-quote-column {
+    width: 410px;
+}
+
+.dashboard-shell .commodity-quote-block {
+    display: inline-flex;
+    flex-direction: column;
+    vertical-align: middle;
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-shell .commodity-inline-ratio {
+    margin-inline-start: 16px;
+    padding-inline-start: 16px;
+    border-inline-start: 1px solid rgba(43, 142, 188, 0.35);
+}
+
+.dashboard-shell .commodity-daily-change {
+    margin-top: 5px;
+    font-size: 11px;
+}
+
+.dashboard-shell .commodity-daily-change .is-positive {
+    color: var(--positive);
+}
+
+.dashboard-shell .commodity-daily-change .is-negative {
+    color: var(--negative);
 }
 
 .dashboard-shell .commodity-table small {
@@ -3536,6 +3567,16 @@
     border-radius: 6px;
     background: rgba(24, 130, 180, 0.1);
     overflow-wrap: anywhere;
+}
+
+.dashboard-shell .commodity-symbol-tag[data-relation="direct"] {
+    color: var(--positive);
+    border-color: currentColor;
+}
+
+.dashboard-shell .commodity-symbol-tag[data-relation="inverse"] {
+    color: var(--negative);
+    border-color: currentColor;
 }
 
 .dashboard-shell .commodity-symbol-more {

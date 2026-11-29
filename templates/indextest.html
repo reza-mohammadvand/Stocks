@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='covered-call-results-v6') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='commodity-daily-change-v1') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -78,14 +78,6 @@
                 aria-selected="false"
             >آپشن</button>
             <button
-                id="watch-tab-button"
-                class="app-tab-button"
-                type="button"
-                data-app-tab="watch-tab"
-                aria-controls="watch-tab"
-                aria-selected="false"
-            >بازارها</button>
-            <button
                 id="commodities-tab-button"
                 class="app-tab-button"
                 type="button"
@@ -93,6 +85,14 @@
                 aria-controls="commodities-tab"
                 aria-selected="false"
             >کامودیتی</button>
+            <button
+                id="watch-tab-button"
+                class="app-tab-button"
+                type="button"
+                data-app-tab="watch-tab"
+                aria-controls="watch-tab"
+                aria-selected="false"
+            >بازارها</button>
         </nav>
 
         <div class="market-connection" id="market-connection" role="status" aria-live="polite">
@@ -1079,6 +1079,10 @@
                             <input id="covered-call-min-trade-value" type="number" min="0" step="0.01"
                                    inputmode="decimal" aria-label="حداقل ارزش معاملات (میلیون ریال)">
                         </label>
+                        <label class="field-with-label">
+                            <span>حداقل درصد سود</span>
+                            <input id="covered-call-min-profit" type="number" step="any" inputmode="decimal">
+                        </label>
                     </div>
                     <button id="refresh-covered-call" class="button-primary" type="button">به‌روزرسانی</button>
                 </div>
@@ -1091,6 +1095,7 @@
                                 <th scope="col"><button type="button" data-covered-call-sort="symbol">نماد اختیار <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="base">نماد دارایی پایه <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="days">روز تا سررسید <span aria-hidden="true">↕</span><small>(کاری)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="expiryDate">تاریخ سررسید <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="optionPrice"
                                     title="اولین قیمت در سفارش‌های خرید اختیار"
                                     >قیمت اختیار <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
@@ -1187,7 +1192,9 @@
                 <div class="commodity-table-wrap" role="region" aria-label="جدول کامودیتی‌ها" tabindex="0">
                     <table class="commodity-table">
                         <colgroup>
-                            <col span="3">
+                            <col>
+                            <col class="commodity-quote-column">
+                            <col>
                             <col class="commodity-symbol-column">
                             <col class="commodity-source-column">
                         </colgroup>
@@ -1655,6 +1662,6 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='covered-call-results-v6') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='commodity-hot-sheet-v1') }}"></script>
 </body>
 </html>
