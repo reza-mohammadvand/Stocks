@@ -89,6 +89,14 @@ class OptionTradingDaysTests(unittest.TestCase):
         self.assertEqual(rows[0]["symbol"], "اختیار24")
         self.assertEqual(rows[0]["best_buy_price"], 1_024)
         self.assertNotIn("_ins_code", rows[0])
+        all_rows = stock_app.build_option_burning_summary(
+            bases, limit=None,
+            best_buy_fetcher=lambda ins_code: int(ins_code) + 1_000,
+        )
+        self.assertEqual(len(all_rows), 25)
+        self.assertEqual(all_rows[:20], rows)
+        self.assertEqual(all_rows[-1]["symbol"], "اختیار0")
+        self.assertEqual(all_rows[-1]["base_symbol"], "فولاد")
 
     def test_option_burning_excludes_best_bid_below_ten(self):
         bases = [{

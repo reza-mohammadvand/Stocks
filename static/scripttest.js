@@ -4888,18 +4888,58 @@ function initializeExpectationAccordion(details, summary, content) {
 const coveredCallColumns = {
     symbol: value => value || "—",
     base: value => value || "—",
+    basePrice: formatExpectationNumber,
     days: formatExpectationNumber,
     expiryDate: value => value || "—",
     optionPrice: formatExpectationNumber,
+    strike: formatExpectationNumber,
     tradeValue: value => value === null ? "—" : formatExpectationNumber(value / 1_000_000, 2),
     costPercent: formatExpectationPercent,
     profitLimitPercent: formatExpectationPercent,
     breakEven: formatExpectationNumber,
     strategyProfit: formatExpectationNumber,
-    profitPercent: formatExpectationPercent
+    profitPercent: formatExpectationPercent,
+    effectiveReturn: formatExpectationPercent
 };
 let coveredCallSort = { key: null, direction: null };
 let coveredCallLoadError = "";
+const coveredCallPriceInputs = {
+    basePrice: "covered-call-calc-base",
+    optionPrice: "covered-call-calc-premium",
+    strike: "covered-call-calc-strike"
+};
+
+function calculateCoveredCallValues(basePrice, optionPrice, strike) {
+    const positive = value => Number.isFinite(value) && value > 0;
+    const validPremium = Number.isFinite(optionPrice) && optionPrice >= 0;
+    const breakEven = positive(basePrice) && validPremium ? basePrice - optionPrice : null;
+    const strategyProfit = breakEven !== null && positive(strike) ? strike - breakEven : null;
+    return {
+        costPercent: positive(basePrice) && validPremium ? optionPrice / basePrice * 100 : null,
+        profitLimitPercent: positive(basePrice) && positive(strike) ? (strike / basePrice - 1) * 100 : null,
+        breakEven,
+        strategyProfit,
+        profitPercent: strategyProfit !== null && breakEven !== 0 ? strategyProfit / breakEven * 100 : null
+    };
+}
+
+function renderCoveredCallCalculator() {
+    const base = document.getElementById("covered-call-calc-base");
+    const premium = document.getElementById("covered-call-calc-premium");
+    const strike = document.getElementById("covered-call-calc-strike");
+    const status = document.getElementById("covered-call-calc-status");
+    const inputs = [base, premium, strike];
+    const invalid = inputs.some(input => input.validity.badInput
+        || (input.value !== "" && (!input.validity.valid || !Number.isFinite(input.valueAsNumber))))
+        || (base.value !== "" && base.valueAsNumber <= 0)
+        || (strike.value !== "" && strike.valueAsNumber <= 0);
+    const result = calculateCoveredCallValues(base.valueAsNumber, premium.valueAsNumber, strike.valueAsNumber);
+    document.getElementById("covered-call-calc-reduction").textContent = formatExpectationPercent(invalid ? null : result.costPercent);
+    document.getElementById("covered-call-calc-profit").textContent = formatExpectationPercent(invalid ? null : result.profitPercent);
+    status.textContent = invalid ? "قیمت دارایی پایه و اعمال باید مثبت و قیمت اختیار صفر یا بیشتر باشد."
+        : result.breakEven === 0 ? "درصد سود با برابر بودن قیمت دارایی پایه و اختیار قابل محاسبه نیست." : "";
+    status.hidden = status.textContent === "";
+}
 
 function buildCoveredCallRows(payload) {
     const rows = [];
@@ -4915,32 +4955,25 @@ function buildCoveredCallRows(payload) {
                 if (!Number.isFinite(calendarDays) || calendarDays < 0) continue;
                 const basePrice = option.base_price;
                 const optionPrice = positive(option.best_buy_price) ? option.best_buy_price : null;
-                const breakEven = positive(basePrice) && optionPrice !== null
-                    ? basePrice - optionPrice
-                    : null;
-                const strategyProfit = breakEven !== null && positive(option.strike)
-                    ? option.strike - breakEven
+                const strategy = calculateCoveredCallValues(basePrice, optionPrice, option.strike);
+                const effectiveReturn = Number.isFinite(strategy.profitPercent)
+                    && strategy.profitPercent >= -100 && calendarDays > 0
+                    ? ((1 + strategy.profitPercent / 100) ** (365 / calendarDays) - 1) * 100
                     : null;
                 rows.push({
                     symbol: option.symbol,
                     base: base.base_symbol,
+                    basePrice: positive(basePrice) ? basePrice : null,
                     days,
+                    calendarDays,
                     expiryDate: group.expiry_date || null,
                     optionPrice,
+                    strike: positive(option.strike) ? option.strike : null,
                     tradeValue: Number.isFinite(option.trade_value) && option.trade_value >= 0
                         ? option.trade_value
                         : null,
-                    costPercent: positive(basePrice) && optionPrice !== null
-                        ? optionPrice / basePrice * 100
-                        : null,
-                    profitLimitPercent: positive(basePrice) && positive(option.strike)
-                        ? (option.strike / basePrice - 1) * 100
-                        : null,
-                    breakEven,
-                    strategyProfit,
-                    profitPercent: strategyProfit !== null && breakEven !== 0
-                        ? strategyProfit / breakEven * 100
-                        : null
+                    ...strategy,
+                    effectiveReturn: Number.isFinite(effectiveReturn) ? effectiveReturn : null
                 });
             }
         }
@@ -4961,19 +4994,24 @@ function compareCoveredCallRows(first, second) {
     return direction === "asc" ? comparison : -comparison;
 }
 
+function parseOptionSymbolQueries(value) {
+    return String(value || "").split(/[,،;؛\n]+/).map(normalizeDashboardSearch).filter(Boolean);
+}
+
 function renderCoveredCallStrategy() {
     if (!document.getElementById("option-strategy-tab")?.classList.contains("active")) return;
 
     const wrapper = document.getElementById("covered-call-table-wrap");
     const status = document.getElementById("covered-call-status");
+    document.getElementById("show-covered-call-burning").disabled = !marketExpectationsData?.bases?.length;
     if (!marketExpectationsData) {
         wrapper.hidden = true;
         status.textContent = coveredCallLoadError || "در حال دریافت داده‌های آپشن…";
         return;
     }
 
-    const baseQuery = normalizeDashboardSearch(document.getElementById("covered-call-base").value);
-    const optionQuery = normalizeDashboardSearch(document.getElementById("covered-call-option").value);
+    const baseQueries = parseOptionSymbolQueries(document.getElementById("covered-call-base").value);
+    const optionQueries = parseOptionSymbolQueries(document.getElementById("covered-call-option").value);
     const minDays = document.getElementById("covered-call-min-days");
     const maxDays = document.getElementById("covered-call-max-days");
     const minTradeValue = document.getElementById("covered-call-min-trade-value");
@@ -5002,8 +5040,8 @@ function renderCoveredCallStrategy() {
     }
 
     const rows = buildCoveredCallRows(marketExpectationsData).filter(row =>
-        normalizeDashboardSearch(row.base).includes(baseQuery)
-        && normalizeDashboardSearch(row.symbol).includes(optionQuery)
+        (!baseQueries.length || baseQueries.some(query => normalizeDashboardSearch(row.base).includes(query)))
+        && (!optionQueries.length || optionQueries.some(query => normalizeDashboardSearch(row.symbol).includes(query)))
         && (!hasDaysFilter || (row.days !== null && row.days >= minimum && row.days <= maximum))
         && (minimumTradeValue === null || (row.tradeValue !== null && row.tradeValue >= minimumTradeValue))
         && (minimumProfit === null || (Number.isFinite(row.profitPercent) && row.profitPercent >= minimumProfit))
@@ -5015,7 +5053,25 @@ function renderCoveredCallStrategy() {
     for (const row of rows) {
         const tr = document.createElement("tr");
         for (const [key, format] of Object.entries(coveredCallColumns)) {
-            tr.insertCell().textContent = format(row[key]);
+            const cell = tr.insertCell();
+            if (key === "effectiveReturn") {
+                cell.title = `بر مبنای ${formatExpectationNumber(row.calendarDays)} روز تقویمی تا سررسید`;
+            }
+            const inputId = coveredCallPriceInputs[key];
+            if (inputId && Number.isFinite(row[key])) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "covered-call-price-button";
+                button.textContent = format(row[key]);
+                button.dataset.coveredCallPrice = key;
+                button.dataset.priceValue = String(row[key]);
+                const label = document.getElementById(inputId).labels[0].textContent.trim();
+                button.title = `قرار دادن در ${label}`;
+                button.setAttribute("aria-label", `قرار دادن ${format(row[key])} در ${label}`);
+                cell.append(button);
+            } else {
+                cell.textContent = format(row[key]);
+            }
         }
         fragment.append(tr);
     }
@@ -5036,7 +5092,20 @@ function renderCoveredCallStrategy() {
 }
 
 function initializeCoveredCallControls() {
+    document.getElementById("show-covered-call-burning")?.addEventListener("click", () => openOptionBurningSummary(true));
+    document.getElementById("option-burning-search")?.addEventListener("input", renderOptionBurningSummary);
+    document.getElementById("covered-call-calculator")?.addEventListener("input", renderCoveredCallCalculator);
+    renderCoveredCallCalculator();
     document.getElementById("covered-call-filters")?.addEventListener("input", renderCoveredCallStrategy);
+    document.getElementById("covered-call-table")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-covered-call-price]");
+        if (!button) return;
+        const input = document.getElementById(coveredCallPriceInputs[button.dataset.coveredCallPrice]);
+        if (!input) return;
+        input.value = button.dataset.priceValue;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus({ preventScroll: true });
+    });
     document.getElementById("covered-call-table")?.tHead.addEventListener("click", event => {
         const button = event.target.closest("[data-covered-call-sort]");
         if (!button) return;
@@ -5145,6 +5214,7 @@ async function loadMarketExpectations(force = false) {
         }
         renderMarketExpectations(result);
         marketExpectationsData = result;
+        if (!document.getElementById("option-burning-modal").hidden) renderOptionBurningSummary();
         coveredCallLoadError = "";
         renderCoveredCallStrategy();
         if (loading) loading.hidden = true;
@@ -5566,15 +5636,15 @@ function closePutOptionsSummary() {
     syncExpectationModalBodyState();
 }
 
-function buildOptionBurningRows() {
-    const serverRows = marketExpectationsData?.option_burning;
+function buildOptionBurningRows(showAll = false) {
+    const serverRows = showAll ? marketExpectationsData?.option_burning_all : marketExpectationsData?.option_burning;
     if (Array.isArray(serverRows)) {
-        return serverRows
+        const validRows = serverRows
             .filter(option => (
                 Number(option.option_last_price) >= 10
                 && Number(option.best_buy_price) >= 10
-            ))
-            .slice(0, 20);
+            ));
+        return showAll ? validRows : validRows.slice(0, 20);
     }
 
     const bases = marketExpectationsData?.bases;
@@ -5624,26 +5694,30 @@ function buildOptionBurningRows() {
 
             rows.push({
                 ...maximumOption,
+                base_symbol: base.base_symbol,
                 days_remaining: effectiveDaysRemaining,
                 option_burning_percentage: percentage
             });
         });
     });
 
-    return rows
-        .sort((first, second) =>
+    rows.sort((first, second) =>
             second.option_burning_percentage - first.option_burning_percentage
-        )
-        .slice(0, 20);
+        );
+    return showAll ? rows : rows.slice(0, 20);
 }
 
-function openOptionBurningSummary() {
+function renderOptionBurningSummary() {
     const modal = document.getElementById("option-burning-modal");
     const table = modal?.querySelector(".option-burning-table");
     const tbody = table?.querySelector("tbody");
     if (!modal || !table || !tbody) return;
 
-    const rows = buildOptionBurningRows();
+    const showAll = modal.dataset.showAll === "true";
+    const queries = showAll ? parseOptionSymbolQueries(document.getElementById("option-burning-search").value) : [];
+    const rows = buildOptionBurningRows(showAll).filter(option => !queries.length || queries.some(query =>
+        [option.symbol, option.base_symbol].some(value => normalizeDashboardSearch(value).includes(query))
+    ));
     tbody.innerHTML = rows.length
         ? rows.map(option => `
             <tr>
@@ -5658,8 +5732,19 @@ function openOptionBurningSummary() {
         : `<tr><td colspan="7" class="expectations-no-result">اختیاری مطابق شرایط محاسبه پیدا نشد.</td></tr>`;
 
     resetExpectationSummarySort(table);
+}
+
+function openOptionBurningSummary(showAll = false) {
+    const modal = document.getElementById("option-burning-modal");
+    if (!modal) return;
+    modal.dataset.showAll = String(showAll);
+    document.getElementById("option-burning-modal-title").textContent = showAll ? "سوختن اختیار — همهٔ نتایج" : "سوختن اختیار — ۲۰ رتبه برتر";
+    document.getElementById("option-burning-search-field").hidden = !showAll;
+    document.getElementById("option-burning-search").value = "";
+    renderOptionBurningSummary();
     modal.hidden = false;
     document.body.classList.add("expectations-modal-open");
+    if (showAll) document.getElementById("option-burning-search").focus();
 }
 
 function closeOptionBurningSummary() {
@@ -6955,10 +7040,10 @@ function setActiveAppTab(tabId) {
     const pageTitle = document.getElementById("page-title");
 
     if (hero) {
-        hero.hidden = isCommodityTab;
+        hero.hidden = false;
     }
 
-    if (heroImage && !isCommodityTab) {
+    if (heroImage) {
         const nextHeroSource = isStocksTab
             ? heroImage.dataset.stocksSrc
             : isAllStocksTab
@@ -6967,7 +7052,11 @@ function setActiveAppTab(tabId) {
                 ? heroImage.dataset.watchlistSrc
                 : isStrategyTab
                     ? heroImage.dataset.strategySrc
-                    : isOptionsTab || isOptionStrategyTab
+                    : isOptionStrategyTab
+                        ? heroImage.dataset.optionStrategySrc
+                    : isCommodityTab
+                        ? heroImage.dataset.commoditiesSrc
+                    : isOptionsTab
                         ? heroImage.dataset.optionsSrc
                         : heroImage.dataset.marketsSrc;
         const nextHeroAlt = isStocksTab
@@ -6978,7 +7067,11 @@ function setActiveAppTab(tabId) {
                 ? "تصویر تحلیلی دیده‌بان نمادها"
                 : isStrategyTab
                     ? "تصویر تحلیلی استراتژی‌های بازار"
-                    : isOptionsTab || isOptionStrategyTab
+                    : isOptionStrategyTab
+                        ? "تصویر استراتژی کاوردکال و مدیریت ریسک اختیار معامله"
+                    : isCommodityTab
+                        ? "تصویر بازار کامودیتی‌ها، فلزات و انرژی"
+                    : isOptionsTab
                         ? "تصویر تحلیلی بازار آپشن"
                         : "تصویر تحلیلی بازارهای مالی";
 
@@ -12251,7 +12344,7 @@ document.addEventListener(
 
         document
             .getElementById("show-option-burning")
-            ?.addEventListener("click", openOptionBurningSummary);
+            ?.addEventListener("click", () => openOptionBurningSummary());
 
         document
             .getElementById("expectations-market-share-count")

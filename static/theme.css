@@ -908,6 +908,15 @@
     margin-top: 18px;
 }
 
+.dashboard-shell .option-burning-search {
+    width: min(280px, 100%);
+    margin-top: 16px;
+}
+
+.dashboard-shell .option-burning-search input {
+    width: 100%;
+}
+
 .dashboard-shell .option-filter-modal-card {
     width: min(1180px, 96vw);
 }
@@ -2276,6 +2285,62 @@
     background: linear-gradient(135deg, rgba(2, 38, 68, 0.88), rgba(1, 22, 42, 0.8));
 }
 
+.dashboard-shell .covered-call-calculator {
+    margin-bottom: 14px;
+    padding: 14px 16px;
+    border: 1px solid rgba(23, 166, 228, 0.52);
+    border-radius: 15px;
+    background: linear-gradient(135deg, rgba(2, 38, 68, 0.88), rgba(1, 22, 42, 0.8));
+}
+
+.dashboard-shell .covered-call-calculator h2 {
+    margin: 0 0 12px;
+    font-size: 16px;
+    color: var(--copy);
+}
+
+.dashboard-shell .covered-call-calculator-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 20px;
+}
+
+.dashboard-shell .covered-call-calculator-fields .field-with-label {
+    flex: 0 1 160px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.dashboard-shell .covered-call-calculator-fields input {
+    width: 100%;
+    min-height: 38px;
+}
+
+.dashboard-shell .covered-call-calculator-result {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--copy-soft);
+}
+
+.dashboard-shell .covered-call-calculator-result output {
+    display: block;
+    min-height: 38px;
+    align-content: center;
+    color: var(--accent);
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-shell #covered-call-calc-status {
+    margin: 12px 0 0;
+    color: var(--negative);
+    font-size: 12px;
+}
+
 .dashboard-shell .covered-call-toolbar h2 {
     margin: 0;
     color: var(--copy);
@@ -2300,11 +2365,13 @@
 }
 
 .dashboard-shell .covered-call-filters input,
-.dashboard-shell .covered-call-toolbar .button-primary {
+.dashboard-shell .covered-call-toolbar .button-primary,
+.dashboard-shell .covered-call-toolbar .button-secondary {
     min-height: 38px;
 }
 
-.dashboard-shell .covered-call-toolbar .button-primary {
+.dashboard-shell .covered-call-toolbar .button-primary,
+.dashboard-shell .covered-call-toolbar .button-secondary {
     margin: 0;
     padding: 4px 14px;
     font-size: 12px;
@@ -2322,7 +2389,7 @@
 
 .dashboard-shell .stocks-table.covered-call-table {
     overflow: visible;
-    min-width: 1020px;
+    min-width: 1360px;
     border: 0;
     box-shadow: none;
 }
@@ -2360,6 +2427,31 @@
     height: 40px;
     padding: 7px;
     font-variant-numeric: tabular-nums;
+}
+
+.dashboard-shell .covered-call-price-button {
+    display: block;
+    width: 100%;
+    min-height: 28px;
+    margin: 0;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+    font: inherit;
+    text-decoration: underline dotted rgba(27, 215, 255, 0.5);
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
+
+.dashboard-shell .covered-call-price-button:is(:hover, :focus-visible) {
+    background: rgba(27, 215, 255, 0.1);
+    color: var(--accent);
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+    transform: none;
 }
 
 @media (max-width: 620px) {
@@ -3368,7 +3460,6 @@
 .dashboard-shell .commodity-controls {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: 10px;
 }
 

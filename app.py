@@ -11585,6 +11585,7 @@ def build_option_burning_summary(
                 continue
 
             option_groups.append({
+                "base_symbol": base.get("base_symbol"),
                 "trading_days": trading_days,
                 "allowed_range": allowed_range,
                 "options": sorted(
@@ -11618,6 +11619,7 @@ def build_option_burning_summary(
             )
             return {
                 "symbol": option.get("symbol"),
+                "base_symbol": group["base_symbol"],
                 "days_remaining": int(group["trading_days"]),
                 "option_burning_percentage": round(percentage, 2),
                 "option_last_price": parse_number(
@@ -11648,7 +11650,7 @@ def build_option_burning_summary(
         key=lambda row: row["option_burning_percentage"],
         reverse=True,
     )
-    return rows[:max(0, int(limit))]
+    return rows if limit is None else rows[:max(0, int(limit))]
 
 
 def generate_market_expectations(use_saved_trade_value=False):
@@ -11929,7 +11931,8 @@ def generate_market_expectations(use_saved_trade_value=False):
         )
         output.append({"base_symbol": base_symbol, "groups": groups})
 
-    option_burning = build_option_burning_summary(output, limit=20)
+    option_burning_all = build_option_burning_summary(output, limit=None)
+    option_burning = option_burning_all[:20]
     put_options.sort(
         key=lambda item: (item["trade_value"], item["symbol"]),
         reverse=True,
@@ -11945,6 +11948,7 @@ def generate_market_expectations(use_saved_trade_value=False):
         "discovered_option_roots": sorted(discovered_roots),
         "bases": output,
         "option_burning": option_burning,
+        "option_burning_all": option_burning_all,
         "put_options": put_options,
     }
 

@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='commodity-daily-change-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='covered-call-multi-burning-v1') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -113,6 +113,8 @@
                 data-all-stocks-src="{{ url_for('static', filename='AllStocks.png') }}"
                 data-watchlist-src="{{ url_for('static', filename='Watchlist.png') }}"
                 data-strategy-src="{{ url_for('static', filename='Strategy.png') }}"
+                data-option-strategy-src="{{ url_for('static', filename='OptionStrategy-v2.png') }}"
+                data-commodities-src="{{ url_for('static', filename='Commodities-v2.png') }}"
                 data-options-src="{{ url_for('static', filename='Options.png') }}"
                 data-markets-src="{{ url_for('static', filename='watch.png') }}"
                 alt="تصویر تحلیلی بازار سهام"
@@ -1054,17 +1056,43 @@
         </div>
 
         <div id="option-strategy-tab" class="tab-content">
+            <section id="covered-call-calculator" class="covered-call-calculator" aria-labelledby="covered-call-calculator-title">
+                <h2 id="covered-call-calculator-title">محاسبهٔ دستی کاوردکال</h2>
+                <div class="covered-call-calculator-fields">
+                    <label class="field-with-label">
+                        <span>قیمت دارایی پایه (ریال)</span>
+                        <input id="covered-call-calc-base" type="number" min="0" step="any" inputmode="decimal">
+                    </label>
+                    <label class="field-with-label">
+                        <span>قیمت اختیار خرید (ریال)</span>
+                        <input id="covered-call-calc-premium" type="number" min="0" step="any" inputmode="decimal">
+                    </label>
+                    <label class="field-with-label">
+                        <span>قیمت اعمال (ریال)</span>
+                        <input id="covered-call-calc-strike" type="number" min="0" step="any" inputmode="decimal">
+                    </label>
+                    <div class="covered-call-calculator-result">
+                        <span>درصد کاهش بهای تمام‌شده</span>
+                        <output id="covered-call-calc-reduction" for="covered-call-calc-base covered-call-calc-premium" aria-live="polite">—</output>
+                    </div>
+                    <div class="covered-call-calculator-result">
+                        <span>درصد سود</span>
+                        <output id="covered-call-calc-profit" for="covered-call-calc-base covered-call-calc-premium covered-call-calc-strike" aria-live="polite">—</output>
+                    </div>
+                </div>
+                <p id="covered-call-calc-status" role="status" hidden></p>
+            </section>
             <section class="strategy-panel" aria-labelledby="covered-call-title">
                 <div class="covered-call-toolbar">
                     <h2 id="covered-call-title">کاوردکال</h2>
                     <div id="covered-call-filters" class="covered-call-filters" role="group" aria-label="فیلترهای کاوردکال">
                         <label class="field-with-label covered-call-symbol-filter">
                             <span>نماد دارایی پایه</span>
-                            <input id="covered-call-base" type="search" autocomplete="off">
+                            <input id="covered-call-base" type="search" autocomplete="off" placeholder="اهرم، موج" title="چند نماد را با ویرگول جدا کنید">
                         </label>
                         <label class="field-with-label covered-call-symbol-filter">
                             <span>نماد اختیار</span>
-                            <input id="covered-call-option" type="search" autocomplete="off">
+                            <input id="covered-call-option" type="search" autocomplete="off" placeholder="ضهرم، ضموج" title="چند نماد را با ویرگول جدا کنید">
                         </label>
                         <label class="field-with-label">
                             <span>حداقل روز کاری</span>
@@ -1084,6 +1112,7 @@
                             <input id="covered-call-min-profit" type="number" step="any" inputmode="decimal">
                         </label>
                     </div>
+                    <button id="show-covered-call-burning" class="button-secondary" type="button" disabled>سوختن اختیار</button>
                     <button id="refresh-covered-call" class="button-primary" type="button">به‌روزرسانی</button>
                 </div>
                 <p id="covered-call-status" class="covered-call-status" aria-live="polite"></p>
@@ -1094,11 +1123,15 @@
                             <tr>
                                 <th scope="col"><button type="button" data-covered-call-sort="symbol">نماد اختیار <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="base">نماد دارایی پایه <span aria-hidden="true">↕</span></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="basePrice"
+                                    title="آخرین قیمت معاملهٔ دارایی پایه"
+                                    >قیمت دارایی پایه <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="days">روز تا سررسید <span aria-hidden="true">↕</span><small>(کاری)</small></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="expiryDate">تاریخ سررسید <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="optionPrice"
                                     title="اولین قیمت در سفارش‌های خرید اختیار"
                                     >قیمت اختیار <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="strike">قیمت اعمال <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="tradeValue">ارزش معاملات <span aria-hidden="true">↕</span><small>(میلیون ریال)</small></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="costPercent"
                                     title="قیمت سرخط خرید اختیار ÷ آخرین قیمت دارایی پایه × ۱۰۰"
@@ -1115,6 +1148,9 @@
                                 <th scope="col"><button type="button" data-covered-call-sort="profitPercent"
                                     title="سود استراتژی ÷ نقطهٔ سربه‌سر × ۱۰۰"
                                     >درصد سود <span aria-hidden="true">↕</span></button></th>
+                                <th scope="col"><button type="button" data-covered-call-sort="effectiveReturn"
+                                    title="((۱ + درصد سود ÷ ۱۰۰) به توان (۳۶۵ ÷ روز تقویمی تا سررسید) − ۱) × ۱۰۰"
+                                    >بازدهی موثر <span aria-hidden="true">↕</span><small>(درصد سالانه)</small></button></th>
                             </tr>
                         </thead>
                         <tbody></tbody>
@@ -1616,6 +1652,12 @@
                     aria-label="بستن"
                 >×</button>
             </header>
+            <div id="option-burning-search-field" class="option-burning-search" hidden>
+                <label class="field-with-label">
+                    <span>جست‌وجوی نماد</span>
+                    <input id="option-burning-search" type="search" autocomplete="off" placeholder="نماد اختیار یا دارایی پایه" title="چند نماد را با ویرگول جدا کنید">
+                </label>
+            </div>
             <div class="expectations-detail-table-wrap">
                 <table class="expectations-table expectations-summary-table option-burning-table">
                     <thead>
@@ -1662,6 +1704,6 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='commodity-hot-sheet-v1') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='covered-call-multi-burning-v1') }}"></script>
 </body>
 </html>
