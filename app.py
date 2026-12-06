@@ -1092,6 +1092,23 @@ def initialize_stock_database():
                 ON stock_notes (symbol, updated_at DESC)
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS saved_option_strategies (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    option_symbol TEXT NOT NULL,
+                    base_symbol TEXT NOT NULL,
+                    base_purchase_price REAL NOT NULL CHECK (base_purchase_price > 0),
+                    option_sale_price REAL NOT NULL CHECK (option_sale_price >= 0),
+                    base_quantity INTEGER NOT NULL CHECK (base_quantity > 0),
+                    option_quantity INTEGER NOT NULL CHECK (option_quantity > 0),
+                    contract_size INTEGER NOT NULL CHECK (contract_size > 0),
+                    strike REAL,
+                    expiry_date TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
 
             for table_name in ("stocks", "all_stocks", "stock_watchlist"):
                 rights_symbols = [
@@ -12379,6 +12396,76 @@ def stock_note_item(note_id):
             content_type="application/json; charset=utf-8",
             headers={"Cache-Control": "no-store"},
         )
+
+
+@app.route("/saved-option-strategies", methods=["GET", "POST"])
+def saved_option_strategies_collection():
+    try:
+        initialize_stock_database()
+        with stock_database_connection() as connection:
+            if request.method == "POST":
+                body = request.get_json(silent=True)
+                if not isinstance(body, dict):
+                    raise ValueError("اطلاعات استراتژی معتبر نیست.")
+                symbol = normalize_symbol(body.get("option_symbol"))
+                base = normalize_symbol(body.get("base_symbol"))
+                if not symbol or len(symbol) > 100 or not base or len(base) > 100:
+                    raise ValueError("نماد اختیار خرید و دارایی پایه را انتخاب کنید.")
+                numbers = {}
+                for field in ("base_purchase_price", "option_sale_price", "base_quantity", "option_quantity"):
+                    raw = body.get(field)
+                    value = stock_number(raw)
+                    if isinstance(raw, bool) or value is None or not isfinite(value) or value < 0 or value > 1e15:
+                        raise ValueError("قیمت‌ها و تعدادها باید اعداد معتبر باشند.")
+                    if field != "option_sale_price" and value == 0:
+                        raise ValueError("قیمت خرید و تعدادها باید بزرگ‌تر از صفر باشند.")
+                    if field.endswith("quantity") and not value.is_integer():
+                        raise ValueError("تعدادها باید عدد صحیح باشند.")
+                    numbers[field] = value
+                strike = stock_number(body.get("strike"))
+                expiry = str(body.get("expiry_date") or "").strip()
+                if strike is None or not isfinite(strike) or strike <= 0 or strike > 1e15 or len(expiry) > 20:
+                    raise ValueError("قیمت اعمال یا تاریخ سررسید معتبر نیست.")
+                ins_code = str(body.get("ins_code") or "")
+                if not ins_code.isdigit() or len(ins_code) > 25:
+                    raise ValueError("شناسهٔ اختیار خرید معتبر نیست.")
+                info = fetch_tsetmc_json(
+                    f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{ins_code}", attempts=1
+                ).get("instrumentInfo") or {}
+                contract_size = stock_number(info.get("contractSize"))
+                if normalize_symbol(info.get("lVal18AFC")) != symbol or not contract_size or not isfinite(contract_size) or not contract_size.is_integer() or contract_size <= 0:
+                    raise ValueError("اندازهٔ قرارداد اختیار از TSETMC دریافت نشد؛ دوباره تلاش کنید.")
+                cursor = connection.execute(
+                    """INSERT INTO saved_option_strategies
+                    (option_symbol, base_symbol, base_purchase_price, option_sale_price,
+                     base_quantity, option_quantity, contract_size, strike, expiry_date, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (symbol, base, numbers["base_purchase_price"], numbers["option_sale_price"],
+                     int(numbers["base_quantity"]), int(numbers["option_quantity"]), int(contract_size), strike, expiry,
+                     datetime.now(IRAN_TIMEZONE).isoformat()),
+                )
+                record = connection.execute("SELECT * FROM saved_option_strategies WHERE id=?", (cursor.lastrowid,)).fetchone()
+                return jsonify({"strategy": dict(record)}), 201
+            records = connection.execute("SELECT * FROM saved_option_strategies ORDER BY id DESC").fetchall()
+            return jsonify({"strategies": [dict(row) for row in records]})
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, sqlite3.Error, requests.RequestException) as error:
+        app.logger.exception("Saved option strategies failed")
+        return jsonify({"error": "ذخیره یا دریافت استراتژی‌ها ناموفق بود."}), 500
+
+
+@app.route("/saved-option-strategies/<int:strategy_id>", methods=["DELETE"])
+def delete_saved_option_strategy(strategy_id):
+    try:
+        initialize_stock_database()
+        with stock_database_connection() as connection:
+            cursor = connection.execute("DELETE FROM saved_option_strategies WHERE id=?", (strategy_id,))
+            if not cursor.rowcount:
+                return jsonify({"error": "استراتژی پیدا نشد."}), 404
+            return jsonify({"deleted": True})
+    except (OSError, sqlite3.Error):
+        return jsonify({"error": "حذف استراتژی ناموفق بود."}), 500
 
 
 @app.route("/stock-strategy", methods=["POST"])

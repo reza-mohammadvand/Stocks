@@ -23,6 +23,8 @@ The former Market and Bull Spread views are no longer shown in the interface. Th
 
 The Options and Option Strategy tabs share the same market-expectations response and 30-second refresh. The covered-call table uses call contracts from that response and shows a dash when a valid first bid is unavailable.
 
+Option Strategy also stores user-entered covered-call positions in SQLite. Registration accepts the underlying purchase price, call sale price, call symbol, underlying units and sold contract count. Contract size is verified through TSETMC. The My Strategies dialog shows breakeven, current underlying price, profit/loss, cost reduction, fixed strategy return and expiry, with removal and manual refresh controls. Its quotes update every 60 seconds from the shared option dataset, using last-trade prices. As explicitly specified by the owner, the option leg is calculated as sold contracts × contract size × (−current option price − sale price).
+
 - Retrieves live Market Watch and best-order data from TSETMC.
 - Detects option symbols and maps them to their underlying stocks.
 - Calculates break-even distance, weighted averages, and effective returns.
@@ -116,6 +118,8 @@ The Options and Option Strategy tabs share the same market-expectations response
 | Endpoint | Purpose |
 |---|---|
 | `/market-expectations` | Option-based market-expectation analysis |
+| `/saved-option-strategies` | Reads saved covered-call positions with `GET` and registers a position with `POST` |
+| `/saved-option-strategies/<id>` | Removes a saved covered-call position with `DELETE` |
 | `/option-bases` | Underlying-symbol discovery and option-root mapping |
 | `/stocks` | SQLite-backed online stock catalogue and trading indicators; use `use_saved_data=1` for each symbol's latest daily snapshot |
 | `/stocks/history` | Latest archived daily stock rows; accepts optional `date=YYYY-MM-DD` and `symbol=...` filters |

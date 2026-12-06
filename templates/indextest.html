@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='covered-call-multi-burning-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='saved-option-strategies-v2') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -1088,11 +1088,11 @@
                     <div id="covered-call-filters" class="covered-call-filters" role="group" aria-label="فیلترهای کاوردکال">
                         <label class="field-with-label covered-call-symbol-filter">
                             <span>نماد دارایی پایه</span>
-                            <input id="covered-call-base" type="search" autocomplete="off" placeholder="اهرم، موج" title="چند نماد را با ویرگول جدا کنید">
+                            <input id="covered-call-base" type="search" autocomplete="off" placeholder="اهرم موج" title="چند نماد را با فاصله جدا کنید">
                         </label>
                         <label class="field-with-label covered-call-symbol-filter">
                             <span>نماد اختیار</span>
-                            <input id="covered-call-option" type="search" autocomplete="off" placeholder="ضهرم، ضموج" title="چند نماد را با ویرگول جدا کنید">
+                            <input id="covered-call-option" type="search" autocomplete="off" placeholder="ضهرم ضموج" title="چند نماد را با فاصله جدا کنید">
                         </label>
                         <label class="field-with-label">
                             <span>حداقل روز کاری</span>
@@ -1113,6 +1113,8 @@
                         </label>
                     </div>
                     <button id="show-covered-call-burning" class="button-secondary" type="button" disabled>سوختن اختیار</button>
+                    <button id="register-option-strategy" class="button-secondary" type="button">ثبت استراتژی</button>
+                    <button id="show-my-option-strategies" class="button-secondary" type="button">استراتژی من</button>
                     <button id="refresh-covered-call" class="button-primary" type="button">به‌روزرسانی</button>
                 </div>
                 <p id="covered-call-status" class="covered-call-status" aria-live="polite"></p>
@@ -1635,6 +1637,59 @@
         </section>
     </div>
 
+    <div id="register-option-strategy-modal" class="expectations-modal" hidden>
+        <div class="expectations-modal-backdrop" data-close-register-option-strategy></div>
+        <section class="expectations-modal-card option-strategy-register-card" role="dialog" aria-modal="true" aria-labelledby="register-option-strategy-title">
+            <header><h3 id="register-option-strategy-title">ثبت استراتژی</h3>
+                <button type="button" class="expectations-modal-close" data-close-register-option-strategy aria-label="بستن">×</button>
+            </header>
+            <form id="register-option-strategy-form">
+                <div class="option-strategy-entry-fields">
+                    <label class="field-with-label"><span>نماد اختیار خرید</span>
+                        <input id="saved-strategy-symbol" type="text" autocomplete="off" required maxlength="100">
+                    </label>
+                    <label class="field-with-label"><span>قیمت خرید دارایی پایه (ریال)</span>
+                        <input id="saved-strategy-base-price" type="number" min="0" max="1000000000000000" step="any" inputmode="decimal" required>
+                    </label>
+                    <label class="field-with-label"><span>قیمت فروش اختیار خرید (ریال)</span>
+                        <input id="saved-strategy-sale-price" type="number" min="0" max="1000000000000000" step="any" inputmode="decimal" required>
+                    </label>
+                    <label class="field-with-label"><span>تعداد دارایی پایه</span>
+                        <input id="saved-strategy-base-quantity" type="number" min="1" max="1000000000000000" step="1" inputmode="numeric" required>
+                    </label>
+                    <label class="field-with-label"><span>تعداد قرارداد اختیار فروخته‌شده</span>
+                        <input id="saved-strategy-option-quantity" type="number" min="1" max="1000000000000000" step="1" inputmode="numeric" required>
+                    </label>
+                </div>
+                <p id="register-option-strategy-status" role="status" hidden></p>
+                <button id="save-option-strategy" class="button-primary" type="submit">ثبت</button>
+            </form>
+        </section>
+    </div>
+
+    <div id="my-option-strategies-modal" class="expectations-modal" hidden>
+        <div class="expectations-modal-backdrop" data-close-my-option-strategies></div>
+        <section class="expectations-modal-card my-option-strategies-card" role="dialog" aria-modal="true" aria-labelledby="my-option-strategies-title">
+            <header><h3 id="my-option-strategies-title">استراتژی من</h3>
+                <button type="button" class="expectations-modal-close" data-close-my-option-strategies aria-label="بستن">×</button>
+            </header>
+            <div class="my-option-strategies-toolbar">
+                <p id="my-option-strategies-status" role="status"></p>
+                <button id="refresh-my-option-strategies" class="button-primary" type="button">به‌روزرسانی</button>
+            </div>
+            <div class="expectations-detail-table-wrap">
+                <table id="my-option-strategies-table" class="expectations-table expectations-summary-table">
+                    <thead><tr>
+                        <th>نماد اختیار</th><th>قیمت سر به سر <small>(ریال)</small></th>
+                        <th>قیمت فعلی دارایی پایه <small>(ریال)</small></th><th>درصد سود و زیان</th>
+                        <th>سود و زیان دارایی پایه <small>(ریال)</small></th><th>سود و زیان اختیار <small>(ریال)</small></th>
+                        <th>کاهش بهای تمام‌شده</th><th>سود ثابت استراتژی</th><th>تاریخ سررسید</th><th>حذف</th>
+                    </tr></thead><tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
     <div id="option-burning-modal" class="expectations-modal" hidden>
         <div class="expectations-modal-backdrop" data-close-option-burning-modal></div>
         <section
@@ -1704,6 +1759,6 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='covered-call-multi-burning-v1') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='saved-option-strategies-v2') }}"></script>
 </body>
 </html>

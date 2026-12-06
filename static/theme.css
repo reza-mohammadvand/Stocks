@@ -2348,6 +2348,70 @@
     white-space: nowrap;
 }
 
+.dashboard-shell .option-strategy-register-card {
+    width: min(660px, 96vw);
+}
+
+.dashboard-shell .option-strategy-entry-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 16px;
+    margin: 20px 0;
+}
+
+.dashboard-shell .option-strategy-entry-fields input {
+    width: 100%;
+    min-width: 0;
+}
+
+.dashboard-shell #register-option-strategy-status {
+    color: var(--negative);
+}
+
+.dashboard-shell .my-option-strategies-card {
+    width: min(1400px, 96vw);
+}
+
+.dashboard-shell .my-option-strategies-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 16px 0;
+}
+
+.dashboard-shell #my-option-strategies-status {
+    margin: 0;
+    color: var(--copy-muted);
+    font-size: 12px;
+}
+
+.dashboard-shell #my-option-strategies-table {
+    min-width: 1100px;
+}
+
+.dashboard-shell .saved-strategy-profit-positive {
+    color: var(--positive);
+}
+
+.dashboard-shell .saved-strategy-profit-negative {
+    color: var(--negative);
+}
+
+.dashboard-shell .delete-option-strategy {
+    min-width: 28px;
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    font-size: 24px;
+    line-height: 1;
+    border: 1px solid rgba(255, 122, 114, 0.4);
+    color: var(--negative);
+    background: transparent;
+}
+
 .dashboard-shell .covered-call-filters {
     display: flex;
     flex: 1 1 475px;

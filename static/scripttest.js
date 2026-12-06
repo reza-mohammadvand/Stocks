@@ -4909,6 +4909,203 @@ const coveredCallPriceInputs = {
     strike: "covered-call-calc-strike"
 };
 
+let savedOptionStrategies = [];
+const savedOptionQuotes = new Map();
+let savedOptionQuoteTime = null;
+let refreshSavedOptionQuotesOnResponse = false;
+
+function currentCallOptions() {
+    const options = new Map();
+    for (const base of marketExpectationsData?.bases || []) {
+        for (const group of base.groups || []) {
+            for (const option of group.options || []) {
+                options.set(normalizeSymbol(option.symbol), {
+                    ...option, base_symbol: base.base_symbol, expiry_date: group.expiry_date
+                });
+            }
+        }
+    }
+    return options;
+}
+
+function captureSavedOptionQuotes() {
+    if (!marketExpectationsData) return;
+    const current = currentCallOptions();
+    for (const strategy of savedOptionStrategies) {
+        const key = normalizeSymbol(strategy.option_symbol);
+        const option = current.get(key);
+        if (!option) continue;
+        const previous = savedOptionQuotes.get(key) || {};
+        savedOptionQuotes.set(key, {
+            base_price: Number.isFinite(option.base_price) && option.base_price > 0 ? option.base_price : previous.base_price,
+            option_price: Number.isFinite(option.option_last_price) && option.option_last_price > 0 ? option.option_last_price : previous.option_price,
+            updated_at: marketExpectationsData.generated_at || new Date().toISOString()
+        });
+    }
+    savedOptionQuoteTime = new Date(marketExpectationsData.generated_at || Date.now());
+    renderSavedOptionStrategies();
+}
+
+function calculateSavedOptionStrategy(strategy, quote = {}) {
+    const c = strategy.base_purchase_price;
+    const d = strategy.option_sale_price;
+    const e = strategy.base_quantity;
+    const f = strategy.option_quantity * strategy.contract_size;
+    const breakEven = c - d;
+    const x = Number.isFinite(quote.base_price) ? e * (quote.base_price - c) : null;
+    const y = Number.isFinite(quote.option_price) && Number.isFinite(f) ? f * (-quote.option_price - d) : null;
+    const capital = e * breakEven;
+    return {
+        breakEven, x, y,
+        profitPercent: x !== null && y !== null && capital !== 0 ? (x + y) / capital * 100 : null,
+        reductionPercent: (1 - breakEven / c) * 100,
+        fixedProfitPercent: breakEven !== 0 ? (strategy.strike / breakEven - 1) * 100 : null
+    };
+}
+
+function renderSavedOptionStrategies() {
+    const tbody = document.querySelector("#my-option-strategies-table tbody");
+    if (!tbody) return;
+    const fragment = document.createDocumentFragment();
+    for (const strategy of savedOptionStrategies) {
+        const quote = savedOptionQuotes.get(normalizeSymbol(strategy.option_symbol)) || {};
+        const result = calculateSavedOptionStrategy(strategy, quote);
+        const row = document.createElement("tr");
+        row.dataset.strategyId = strategy.id;
+        const fields = [
+            strategy.option_symbol, formatExpectationNumber(result.breakEven), formatExpectationNumber(quote.base_price),
+            formatExpectationPercent(result.profitPercent), formatExpectationNumber(result.x), formatExpectationNumber(result.y),
+            formatExpectationPercent(result.reductionPercent), formatExpectationPercent(result.fixedProfitPercent), strategy.expiry_date || "—"
+        ];
+        for (const value of fields) row.insertCell().textContent = value;
+        row.cells[0].title = `${strategy.base_symbol}؛ ${formatExpectationNumber(strategy.option_quantity)} قرارداد × ${formatExpectationNumber(strategy.contract_size)} واحد`;
+        row.cells[2].title = quote.updated_at ? `آخرین قیمت دریافت‌شده ${formatExpectationTimestamp(quote.updated_at)}` : "قیمت دریافت نشده است";
+        for (const [index, value] of [[3, result.profitPercent], [4, result.x], [5, result.y]]) {
+            if (Number.isFinite(value)) row.cells[index].className = value > 0 ? "saved-strategy-profit-positive" : value < 0 ? "saved-strategy-profit-negative" : "";
+        }
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "delete-option-strategy";
+        remove.dataset.deleteStrategy = strategy.id;
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", `حذف استراتژی ${strategy.option_symbol}`);
+        row.insertCell().append(remove);
+        fragment.append(row);
+    }
+    if (!savedOptionStrategies.length) {
+        const empty = document.createElement("tr");
+        const cell = empty.insertCell();
+        cell.colSpan = 10;
+        cell.textContent = "هنوز استراتژی ثبت نشده است.";
+        fragment.append(empty);
+    }
+    tbody.replaceChildren(fragment);
+    document.getElementById("my-option-strategies-status").textContent = savedOptionQuoteTime
+        ? `آخرین بروزرسانی ${savedOptionQuoteTime.toLocaleTimeString("fa-IR", { timeZone: "Asia/Tehran" })}` : "در انتظار دریافت قیمت‌ها";
+}
+
+function closeSavedOptionModal(id) {
+    document.getElementById(id).hidden = true;
+    syncExpectationModalBodyState();
+}
+
+async function loadSavedOptionStrategies() {
+    const response = await fetch("/saved-option-strategies", { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "دریافت استراتژی‌ها ناموفق بود.");
+    savedOptionStrategies = data.strategies;
+    captureSavedOptionQuotes();
+    renderSavedOptionStrategies();
+}
+
+async function openSavedOptionStrategies() {
+    const modal = document.getElementById("my-option-strategies-modal");
+    modal.hidden = false;
+    syncExpectationModalBodyState();
+    try { await loadSavedOptionStrategies(); }
+    catch (error) { document.getElementById("my-option-strategies-status").textContent = error.message; }
+    if (!marketExpectationsData) {
+        refreshSavedOptionQuotesOnResponse = true;
+        loadMarketExpectations(true);
+    }
+}
+
+function openRegisterOptionStrategy() {
+    const form = document.getElementById("register-option-strategy-form");
+    form.reset();
+    document.getElementById("register-option-strategy-status").hidden = true;
+    document.getElementById("register-option-strategy-modal").hidden = false;
+    syncExpectationModalBodyState();
+    document.getElementById("saved-strategy-symbol").focus();
+}
+
+async function submitSavedOptionStrategy(event) {
+    event.preventDefault();
+    const submit = document.getElementById("save-option-strategy");
+    if (submit.disabled) return;
+    const status = document.getElementById("register-option-strategy-status");
+    const option = currentCallOptions().get(normalizeSymbol(document.getElementById("saved-strategy-symbol").value));
+    status.hidden = true;
+    if (!option) {
+        status.textContent = "نماد اختیار خرید واردشده در داده‌های فعلی یافت نشد؛ نام نماد را بررسی یا داده‌ها را بروزرسانی کنید.";
+        status.hidden = false;
+        return;
+    }
+    submit.disabled = true;
+    try {
+        const response = await fetch("/saved-option-strategies", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                option_symbol: option.symbol, base_symbol: option.base_symbol, ins_code: option.ins_code,
+                strike: option.strike, expiry_date: option.expiry_date,
+                base_purchase_price: document.getElementById("saved-strategy-base-price").valueAsNumber,
+                option_sale_price: document.getElementById("saved-strategy-sale-price").valueAsNumber,
+                base_quantity: document.getElementById("saved-strategy-base-quantity").valueAsNumber,
+                option_quantity: document.getElementById("saved-strategy-option-quantity").valueAsNumber
+            })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "ثبت استراتژی ناموفق بود.");
+        savedOptionStrategies.unshift(data.strategy);
+        captureSavedOptionQuotes();
+        closeSavedOptionModal("register-option-strategy-modal");
+        await openSavedOptionStrategies();
+    } catch (error) { status.textContent = error.message; status.hidden = false; }
+    finally { submit.disabled = false; }
+}
+
+function initializeSavedOptionStrategies() {
+    document.getElementById("register-option-strategy").addEventListener("click", openRegisterOptionStrategy);
+    document.getElementById("show-my-option-strategies").addEventListener("click", openSavedOptionStrategies);
+    document.getElementById("register-option-strategy-form").addEventListener("submit", submitSavedOptionStrategy);
+    for (const [selector, id] of [["[data-close-register-option-strategy]", "register-option-strategy-modal"], ["[data-close-my-option-strategies]", "my-option-strategies-modal"]]) {
+        document.querySelectorAll(selector).forEach(button => button.addEventListener("click", () => closeSavedOptionModal(id)));
+    }
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            closeSavedOptionModal("register-option-strategy-modal");
+            closeSavedOptionModal("my-option-strategies-modal");
+        }
+    });
+    document.getElementById("refresh-my-option-strategies").addEventListener("click", async () => {
+        refreshSavedOptionQuotesOnResponse = true;
+        await loadMarketExpectations(true);
+        if (coveredCallLoadError) document.getElementById("my-option-strategies-status").textContent = "بروزرسانی قیمت‌ها ناموفق بود؛ آخرین قیمت‌ها نمایش داده می‌شوند.";
+    });
+    document.getElementById("my-option-strategies-table").addEventListener("click", async event => {
+        const button = event.target.closest("[data-delete-strategy]");
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        try {
+            const response = await fetch(`/saved-option-strategies/${button.dataset.deleteStrategy}`, { method: "DELETE" });
+            if (!response.ok) throw new Error("حذف استراتژی ناموفق بود.");
+            savedOptionStrategies = savedOptionStrategies.filter(item => String(item.id) !== button.dataset.deleteStrategy);
+            renderSavedOptionStrategies();
+        } catch (error) { document.getElementById("my-option-strategies-status").textContent = error.message; button.disabled = false; }
+    });
+    window.setInterval(() => { if (savedOptionStrategies.length) captureSavedOptionQuotes(); }, 60_000);
+}
+
 function calculateCoveredCallValues(basePrice, optionPrice, strike) {
     const positive = value => Number.isFinite(value) && value > 0;
     const validPremium = Number.isFinite(optionPrice) && optionPrice >= 0;
@@ -4994,8 +5191,8 @@ function compareCoveredCallRows(first, second) {
     return direction === "asc" ? comparison : -comparison;
 }
 
-function parseOptionSymbolQueries(value) {
-    return String(value || "").split(/[,،;؛\n]+/).map(normalizeDashboardSearch).filter(Boolean);
+function parseOptionSymbolQueries(value, separator = /[,،;؛\n]+/) {
+    return String(value || "").split(separator).map(normalizeDashboardSearch).filter(Boolean);
 }
 
 function renderCoveredCallStrategy() {
@@ -5010,8 +5207,8 @@ function renderCoveredCallStrategy() {
         return;
     }
 
-    const baseQueries = parseOptionSymbolQueries(document.getElementById("covered-call-base").value);
-    const optionQueries = parseOptionSymbolQueries(document.getElementById("covered-call-option").value);
+    const baseQueries = parseOptionSymbolQueries(document.getElementById("covered-call-base").value, /\s+/);
+    const optionQueries = parseOptionSymbolQueries(document.getElementById("covered-call-option").value, /\s+/);
     const minDays = document.getElementById("covered-call-min-days");
     const maxDays = document.getElementById("covered-call-max-days");
     const minTradeValue = document.getElementById("covered-call-min-trade-value");
@@ -5092,6 +5289,7 @@ function renderCoveredCallStrategy() {
 }
 
 function initializeCoveredCallControls() {
+    initializeSavedOptionStrategies();
     document.getElementById("show-covered-call-burning")?.addEventListener("click", () => openOptionBurningSummary(true));
     document.getElementById("option-burning-search")?.addEventListener("input", renderOptionBurningSummary);
     document.getElementById("covered-call-calculator")?.addEventListener("input", renderCoveredCallCalculator);
@@ -5214,6 +5412,10 @@ async function loadMarketExpectations(force = false) {
         }
         renderMarketExpectations(result);
         marketExpectationsData = result;
+        if (refreshSavedOptionQuotesOnResponse || !savedOptionQuoteTime) {
+            captureSavedOptionQuotes();
+            refreshSavedOptionQuotesOnResponse = false;
+        }
         if (!document.getElementById("option-burning-modal").hidden) renderOptionBurningSummary();
         coveredCallLoadError = "";
         renderCoveredCallStrategy();
