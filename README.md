@@ -23,7 +23,11 @@ The former Market and Bull Spread views are no longer shown in the interface. Th
 
 The Options and Option Strategy tabs share the same market-expectations response and 30-second refresh. The covered-call table uses call contracts from that response and shows a dash when a valid first bid is unavailable.
 
-Option Strategy also stores user-entered covered-call positions in SQLite. Registration accepts the underlying purchase price, call sale price, call symbol, underlying units and sold contract count. Contract size is verified through TSETMC. The My Strategies dialog shows breakeven, current underlying price, profit/loss, cost reduction, fixed strategy return and expiry, with removal and manual refresh controls. Its quotes update every 60 seconds from the shared option dataset, using last-trade prices. As explicitly specified by the owner, the option leg is calculated as sold contracts × contract size × (−current option price − sale price).
+Covered-call profit percentage uses an underlying purchase cost of `underlying price × 1.012`: `(strike + bid premium − adjusted purchase cost) / (adjusted purchase cost − bid premium) × 100`. The same percentage feeds the minimum-profit filter, effective annual return and manual calculator. Other displayed metrics retain their own formulas. A compact button to the right of each option symbol opens the five-level TSETMC order book, refreshed every five seconds while the dialog is open. Failed requests retain the visible orders with a short warning; closing the dialog stops polling.
+
+The covered-call table also supports a temporary cost-basis mode. Enter one underlying symbol and a per-share cost in rials, then Apply. Only that underlying's contracts are shown, every table formula and the underlying-price column use the entered cost, and profit percentage skips the `1.012` multiplier. Live option quotes continue refreshing. Sorting, the profit filter and effective annual returns use the recalculated values. Return to normal restores live underlying prices and the prior underlying filter. This mode does not modify saved positions or source quotes.
+
+Option Strategy also stores user-entered covered-call positions in SQLite. Registration accepts the underlying purchase price, call sale price, call symbol, underlying units and sold contract count. Contract size is verified through TSETMC. The My Strategies dialog shows breakeven, current underlying price, profit/loss, cost reduction, fixed strategy return and expiry, with removal and manual refresh controls. Its quotes update every 60 seconds from the shared option dataset, using last-trade prices. The option leg is calculated as sold contracts × contract size × (sale price − current option price).
 
 - Retrieves live Market Watch and best-order data from TSETMC.
 - Detects option symbols and maps them to their underlying stocks.
@@ -118,6 +122,7 @@ Option Strategy also stores user-entered covered-call positions in SQLite. Regis
 | Endpoint | Purpose |
 |---|---|
 | `/market-expectations` | Option-based market-expectation analysis |
+| `/order-book` | Live five-level buy/sell orders from TSETMC; accepts `ins_code` or an exact `symbol` |
 | `/saved-option-strategies` | Reads saved covered-call positions with `GET` and registers a position with `POST` |
 | `/saved-option-strategies/<id>` | Removes a saved covered-call position with `DELETE` |
 | `/option-bases` | Underlying-symbol discovery and option-root mapping |

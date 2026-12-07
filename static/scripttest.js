@@ -4902,6 +4902,8 @@ const coveredCallColumns = {
     effectiveReturn: formatExpectationPercent
 };
 let coveredCallSort = { key: null, direction: null };
+let coveredCallCostOverride = null;
+let coveredCallPreviousBaseFilter = "";
 let coveredCallLoadError = "";
 const coveredCallPriceInputs = {
     basePrice: "covered-call-calc-base",
@@ -4953,7 +4955,7 @@ function calculateSavedOptionStrategy(strategy, quote = {}) {
     const f = strategy.option_quantity * strategy.contract_size;
     const breakEven = c - d;
     const x = Number.isFinite(quote.base_price) ? e * (quote.base_price - c) : null;
-    const y = Number.isFinite(quote.option_price) && Number.isFinite(f) ? f * (-quote.option_price - d) : null;
+    const y = Number.isFinite(quote.option_price) && Number.isFinite(f) ? f * (d - quote.option_price) : null;
     const capital = e * breakEven;
     return {
         breakEven, x, y,
@@ -4978,6 +4980,7 @@ function renderSavedOptionStrategies() {
             formatExpectationPercent(result.reductionPercent), formatExpectationPercent(result.fixedProfitPercent), strategy.expiry_date || "—"
         ];
         for (const value of fields) row.insertCell().textContent = value;
+        appendOptionOrderBookLink(row.cells[0], strategy.option_symbol);
         row.cells[0].title = `${strategy.base_symbol}؛ ${formatExpectationNumber(strategy.option_quantity)} قرارداد × ${formatExpectationNumber(strategy.contract_size)} واحد`;
         row.cells[2].title = quote.updated_at ? `آخرین قیمت دریافت‌شده ${formatExpectationTimestamp(quote.updated_at)}` : "قیمت دریافت نشده است";
         for (const [index, value] of [[3, result.profitPercent], [4, result.x], [5, result.y]]) {
@@ -5106,17 +5109,141 @@ function initializeSavedOptionStrategies() {
     window.setInterval(() => { if (savedOptionStrategies.length) captureSavedOptionQuotes(); }, 60_000);
 }
 
-function calculateCoveredCallValues(basePrice, optionPrice, strike) {
+let optionOrderBookSession = null;
+const optionOrderBookCodes = new Map();
+
+function appendOptionOrderBookLink(cell, symbol, insCode = "") {
+    if (!symbol) return;
+    const label = document.createElement("span");
+    label.textContent = cell.textContent;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "option-order-book-link";
+    button.dataset.orderBookSymbol = symbol;
+    button.dataset.orderBookCode = insCode || "";
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6 8h3m-3 4h3m-3 4h3M15 8h3m-3 4h3m-3 4h3"/></svg>';
+    button.title = `سفارش‌های لحظه‌ای ${symbol}`;
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-haspopup", "dialog");
+    const group = document.createElement("span");
+    group.className = "option-symbol-actions";
+    group.append(button, label);
+    cell.replaceChildren(group);
+}
+
+function closeOptionOrderBook() {
+    const session = optionOrderBookSession;
+    optionOrderBookSession = null;
+    if (session) {
+        clearTimeout(session.timer);
+        session.controller?.abort();
+    }
+    document.getElementById("option-order-book-modal").hidden = true;
+    syncExpectationModalBodyState();
+    if (session?.trigger?.isConnected) session.trigger.focus({ preventScroll: true });
+}
+
+async function refreshOptionOrderBook(session) {
+    if (optionOrderBookSession !== session || session.loading) return;
+    session.loading = true;
+    session.controller = new AbortController();
+    const timeout = setTimeout(() => session.controller.abort(), 60_000);
+    const status = document.getElementById("option-order-book-status");
+    try {
+        const code = session.insCode || optionOrderBookCodes.get(normalizeSymbol(session.symbol));
+        const params = new URLSearchParams(code ? { ins_code: code } : { symbol: session.symbol });
+        const response = await fetch(`/order-book?${params}`, { cache: "no-store", signal: session.controller.signal });
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.levels)) throw new Error("سفارش‌ها دریافت نشد.");
+        if (optionOrderBookSession !== session) return;
+        optionOrderBookCodes.set(normalizeSymbol(session.symbol), data.ins_code);
+        const fragment = document.createDocumentFragment();
+        for (const level of data.levels) {
+            const row = document.createElement("tr");
+            for (const key of ["buy_count", "buy_volume", "buy_price", "sell_price", "sell_volume", "sell_count"]) {
+                const cell = row.insertCell();
+                cell.textContent = formatExpectationNumber(level[key]);
+                cell.className = key.startsWith("buy_") ? "order-book-buy" : "order-book-sell";
+            }
+            fragment.append(row);
+        }
+        if (!data.levels.length) {
+            const row = document.createElement("tr");
+            const cell = row.insertCell();
+            cell.colSpan = 6;
+            cell.textContent = "سفارشی وجود ندارد.";
+            fragment.append(row);
+        }
+        document.querySelector("#option-order-book-table tbody").replaceChildren(fragment);
+        const received = new Date(data.received_at);
+        status.textContent = `آخرین دریافت ${received.toLocaleTimeString("fa-IR", { timeZone: "Asia/Tehran" })}`;
+        status.classList.remove("is-stale");
+    } catch (error) {
+        if (optionOrderBookSession === session) {
+            status.textContent = "⚠ دریافت ناموفق؛ تلاش مجدد";
+            status.classList.add("is-stale");
+        }
+    } finally {
+        clearTimeout(timeout);
+        session.loading = false;
+        if (optionOrderBookSession === session) {
+            session.timer = setTimeout(() => refreshOptionOrderBook(session), 5000);
+        }
+    }
+}
+
+function openOptionOrderBook(symbol, insCode = "", trigger = null) {
+    closeOptionOrderBook();
+    const session = { symbol, insCode, trigger, loading: false, timer: null, controller: null };
+    optionOrderBookSession = session;
+    const modal = document.getElementById("option-order-book-modal");
+    document.getElementById("option-order-book-title").textContent = `سفارش‌های ${symbol}`;
+    const row = document.createElement("tr");
+    const cell = row.insertCell();
+    cell.colSpan = 6;
+    cell.textContent = "در حال دریافت سفارش‌ها…";
+    document.querySelector("#option-order-book-table tbody").replaceChildren(row);
+    document.getElementById("option-order-book-status").textContent = "";
+    document.getElementById("option-order-book-status").classList.remove("is-stale");
+    modal.hidden = false;
+    syncExpectationModalBodyState();
+    modal.querySelector("button[data-close-option-order-book]").focus();
+    refreshOptionOrderBook(session);
+}
+
+function initializeOptionOrderBook() {
+    document.addEventListener("click", event => {
+        const button = event.target.closest("[data-order-book-symbol]");
+        if (button) openOptionOrderBook(button.dataset.orderBookSymbol, button.dataset.orderBookCode, button);
+    });
+    document.querySelectorAll("[data-close-option-order-book]").forEach(button => button.addEventListener("click", closeOptionOrderBook));
+    document.getElementById("refresh-option-order-book").addEventListener("click", () => {
+        if (!optionOrderBookSession) return;
+        clearTimeout(optionOrderBookSession.timer);
+        refreshOptionOrderBook(optionOrderBookSession);
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && optionOrderBookSession) {
+            event.stopImmediatePropagation();
+            closeOptionOrderBook();
+        }
+    }, true);
+}
+
+function calculateCoveredCallValues(basePrice, optionPrice, strike, applyPurchaseAdjustment = true) {
     const positive = value => Number.isFinite(value) && value > 0;
     const validPremium = Number.isFinite(optionPrice) && optionPrice >= 0;
     const breakEven = positive(basePrice) && validPremium ? basePrice - optionPrice : null;
     const strategyProfit = breakEven !== null && positive(strike) ? strike - breakEven : null;
+    const adjustedBreakEven = positive(basePrice) && validPremium
+        ? basePrice * (applyPurchaseAdjustment ? 1.012 : 1) - optionPrice : null;
     return {
         costPercent: positive(basePrice) && validPremium ? optionPrice / basePrice * 100 : null,
         profitLimitPercent: positive(basePrice) && positive(strike) ? (strike / basePrice - 1) * 100 : null,
         breakEven,
         strategyProfit,
-        profitPercent: strategyProfit !== null && breakEven !== 0 ? strategyProfit / breakEven * 100 : null
+        profitPercent: adjustedBreakEven !== null && adjustedBreakEven !== 0 && positive(strike)
+            ? (strike - adjustedBreakEven) / adjustedBreakEven * 100 : null
     };
 }
 
@@ -5134,31 +5261,34 @@ function renderCoveredCallCalculator() {
     document.getElementById("covered-call-calc-reduction").textContent = formatExpectationPercent(invalid ? null : result.costPercent);
     document.getElementById("covered-call-calc-profit").textContent = formatExpectationPercent(invalid ? null : result.profitPercent);
     status.textContent = invalid ? "قیمت دارایی پایه و اعمال باید مثبت و قیمت اختیار صفر یا بیشتر باشد."
-        : result.breakEven === 0 ? "درصد سود با برابر بودن قیمت دارایی پایه و اختیار قابل محاسبه نیست." : "";
+        : Number.isFinite(base.valueAsNumber) && base.valueAsNumber * 1.012 === premium.valueAsNumber
+            ? "مخرج محاسبهٔ درصد سود صفر است." : "";
     status.hidden = status.textContent === "";
 }
 
-function buildCoveredCallRows(payload) {
+function buildCoveredCallRows(payload, costOverride = coveredCallCostOverride) {
     const rows = [];
     const positive = value => Number.isFinite(value) && value > 0;
 
     // The shared response lists calls in bases/groups and puts separately.
     for (const base of payload.bases || []) {
+        if (costOverride && normalizeSymbol(base.base_symbol) !== normalizeSymbol(costOverride.symbol)) continue;
         for (const group of base.groups || []) {
             const tradingDays = group.trading_days_remaining;
             const days = Number.isInteger(tradingDays) && tradingDays >= 0 ? tradingDays : null;
             for (const option of group.options || []) {
                 const calendarDays = option.days_remaining ?? group.days_remaining;
                 if (!Number.isFinite(calendarDays) || calendarDays < 0) continue;
-                const basePrice = option.base_price;
+                const basePrice = costOverride ? costOverride.price : option.base_price;
                 const optionPrice = positive(option.best_buy_price) ? option.best_buy_price : null;
-                const strategy = calculateCoveredCallValues(basePrice, optionPrice, option.strike);
+                const strategy = calculateCoveredCallValues(basePrice, optionPrice, option.strike, !costOverride);
                 const effectiveReturn = Number.isFinite(strategy.profitPercent)
                     && strategy.profitPercent >= -100 && calendarDays > 0
                     ? ((1 + strategy.profitPercent / 100) ** (365 / calendarDays) - 1) * 100
                     : null;
                 rows.push({
                     symbol: option.symbol,
+                    insCode: option.ins_code,
                     base: base.base_symbol,
                     basePrice: positive(basePrice) ? basePrice : null,
                     days,
@@ -5269,6 +5399,9 @@ function renderCoveredCallStrategy() {
             } else {
                 cell.textContent = format(row[key]);
             }
+            if (key === "symbol") {
+                appendOptionOrderBookLink(cell, row.symbol, row.insCode);
+            }
         }
         fragment.append(tr);
     }
@@ -5289,7 +5422,10 @@ function renderCoveredCallStrategy() {
 }
 
 function initializeCoveredCallControls() {
+    initializeOptionOrderBook();
     initializeSavedOptionStrategies();
+    document.getElementById("covered-call-cost-form").addEventListener("submit", applyCoveredCallCostOverride);
+    document.getElementById("reset-covered-call-cost").addEventListener("click", resetCoveredCallCostOverride);
     document.getElementById("show-covered-call-burning")?.addEventListener("click", () => openOptionBurningSummary(true));
     document.getElementById("option-burning-search")?.addEventListener("input", renderOptionBurningSummary);
     document.getElementById("covered-call-calculator")?.addEventListener("input", renderCoveredCallCalculator);
@@ -5313,6 +5449,51 @@ function initializeCoveredCallControls() {
         else coveredCallSort = { key: null, direction: null };
         renderCoveredCallStrategy();
     });
+}
+
+function applyCoveredCallCostOverride(event) {
+    event.preventDefault();
+    const symbol = normalizeSymbol(document.getElementById("covered-call-cost-symbol").value);
+    const price = document.getElementById("covered-call-cost-price").valueAsNumber;
+    const status = document.getElementById("covered-call-cost-status");
+    if (!symbol || !Number.isFinite(price) || price <= 0 || price > 1e15) {
+        status.textContent = "نماد و بهای تمام‌شدهٔ مثبت و معتبر وارد کنید.";
+        status.hidden = false;
+        return;
+    }
+    const base = marketExpectationsData?.bases?.find(item => normalizeSymbol(item.base_symbol) === symbol);
+    if (!base) {
+        status.textContent = marketExpectationsData
+            ? "نماد دارایی پایه در داده‌های فعلی آپشن یافت نشد."
+            : "ابتدا داده‌های آپشن را دریافت کنید.";
+        status.hidden = false;
+        return;
+    }
+    const baseFilter = document.getElementById("covered-call-base");
+    if (!coveredCallCostOverride) coveredCallPreviousBaseFilter = baseFilter.value;
+    coveredCallCostOverride = { symbol: base.base_symbol, price };
+    baseFilter.value = base.base_symbol;
+    baseFilter.disabled = true;
+    document.getElementById("reset-covered-call-cost").disabled = false;
+    status.textContent = `${base.base_symbol} · ${formatExpectationNumber(price)} ریال`;
+    status.hidden = false;
+    document.querySelector('[data-covered-call-sort="basePrice"]').title = "بهای تمام‌شدهٔ واردشده به ازای هر سهم";
+    document.querySelector('[data-covered-call-sort="profitPercent"]').title = "(قیمت اعمال + قیمت اختیار − بهای تمام‌شده) ÷ (بهای تمام‌شده − قیمت اختیار) × ۱۰۰";
+    renderCoveredCallStrategy();
+}
+
+function resetCoveredCallCostOverride() {
+    if (!coveredCallCostOverride) return;
+    coveredCallCostOverride = null;
+    const baseFilter = document.getElementById("covered-call-base");
+    baseFilter.value = coveredCallPreviousBaseFilter;
+    baseFilter.disabled = false;
+    document.getElementById("covered-call-cost-form").reset();
+    document.getElementById("covered-call-cost-status").hidden = true;
+    document.getElementById("reset-covered-call-cost").disabled = true;
+    document.querySelector('[data-covered-call-sort="basePrice"]').title = "آخرین قیمت معاملهٔ دارایی پایه";
+    document.querySelector('[data-covered-call-sort="profitPercent"]').title = "(قیمت اعمال + قیمت اختیار − قیمت دارایی پایه × ۱٫۰۱۲) ÷ (قیمت دارایی پایه × ۱٫۰۱۲ − قیمت اختیار) × ۱۰۰";
+    renderCoveredCallStrategy();
 }
 
 async function loadMarketExpectations(force = false) {
@@ -5933,6 +6114,13 @@ function renderOptionBurningSummary() {
             </tr>`).join("")
         : `<tr><td colspan="7" class="expectations-no-result">اختیاری مطابق شرایط محاسبه پیدا نشد.</td></tr>`;
 
+    if (showAll) {
+        const options = currentCallOptions();
+        for (const cell of tbody.querySelectorAll("tr td:first-child:not([colspan])")) {
+            const symbol = cell.textContent.trim();
+            appendOptionOrderBookLink(cell, symbol, options.get(normalizeSymbol(symbol))?.ins_code);
+        }
+    }
     resetExpectationSummarySort(table);
 }
 

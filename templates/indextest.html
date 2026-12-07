@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='saved-option-strategies-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='covered-call-cost-override-v1') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -1083,6 +1083,19 @@
                 <p id="covered-call-calc-status" role="status" hidden></p>
             </section>
             <section class="strategy-panel" aria-labelledby="covered-call-title">
+                <form id="covered-call-cost-form" class="covered-call-cost-controls" aria-label="محاسبه با بهای تمام‌شده">
+                    <label class="field-with-label">
+                        <span>نماد دارایی پایه</span>
+                        <input id="covered-call-cost-symbol" type="text" autocomplete="off" required maxlength="100">
+                    </label>
+                    <label class="field-with-label">
+                        <span>بهای تمام‌شده به ازای سهم (ریال)</span>
+                        <input id="covered-call-cost-price" type="number" min="0" max="1000000000000000" step="any" inputmode="decimal" required>
+                    </label>
+                    <button class="button-primary" type="submit">اعمال</button>
+                    <button id="reset-covered-call-cost" class="button-secondary" type="button" disabled>بازگشت به حالت عادی</button>
+                    <p id="covered-call-cost-status" role="status" hidden></p>
+                </form>
                 <div class="covered-call-toolbar">
                     <h2 id="covered-call-title">کاوردکال</h2>
                     <div id="covered-call-filters" class="covered-call-filters" role="group" aria-label="فیلترهای کاوردکال">
@@ -1148,7 +1161,7 @@
                                     title="قیمت سرخط خرید اختیار + قیمت اعمال − آخرین قیمت دارایی پایه"
                                     >سود استراتژی <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="profitPercent"
-                                    title="سود استراتژی ÷ نقطهٔ سربه‌سر × ۱۰۰"
+                                    title="(قیمت اعمال + قیمت اختیار − قیمت دارایی پایه × ۱٫۰۱۲) ÷ (قیمت دارایی پایه × ۱٫۰۱۲ − قیمت اختیار) × ۱۰۰"
                                     >درصد سود <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="effectiveReturn"
                                     title="((۱ + درصد سود ÷ ۱۰۰) به توان (۳۶۵ ÷ روز تقویمی تا سررسید) − ۱) × ۱۰۰"
@@ -1637,6 +1650,28 @@
         </section>
     </div>
 
+    <div id="option-order-book-modal" class="expectations-modal" hidden>
+        <div class="expectations-modal-backdrop" data-close-option-order-book></div>
+        <section class="expectations-modal-card option-order-book-card" role="dialog" aria-modal="true" aria-labelledby="option-order-book-title">
+            <header><h3 id="option-order-book-title">سفارش‌های لحظه‌ای</h3>
+                <button type="button" class="expectations-modal-close" data-close-option-order-book aria-label="بستن">×</button>
+            </header>
+            <div class="my-option-strategies-toolbar">
+                <p id="option-order-book-status" role="status" aria-live="polite"></p>
+                <button id="refresh-option-order-book" class="button-secondary" type="button">به‌روزرسانی</button>
+            </div>
+            <div class="expectations-detail-table-wrap">
+                <table id="option-order-book-table" class="expectations-table">
+                    <thead>
+                        <tr><th colspan="3" class="order-book-buy" scope="colgroup">خرید</th><th colspan="3" class="order-book-sell" scope="colgroup">فروش</th></tr>
+                        <tr><th scope="col">تعداد</th><th scope="col">حجم</th><th scope="col">قیمت (ریال)</th><th scope="col">قیمت (ریال)</th><th scope="col">حجم</th><th scope="col">تعداد</th></tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
     <div id="register-option-strategy-modal" class="expectations-modal" hidden>
         <div class="expectations-modal-backdrop" data-close-register-option-strategy></div>
         <section class="expectations-modal-card option-strategy-register-card" role="dialog" aria-modal="true" aria-labelledby="register-option-strategy-title">
@@ -1759,6 +1794,6 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='saved-option-strategies-v2') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='covered-call-cost-override-v1') }}"></script>
 </body>
 </html>

@@ -11998,6 +11998,52 @@ def get_option_bases():
         return jsonify({"bases": sorted(set(mapping.values()))})
 
 
+@app.route("/order-book")
+def get_live_order_book():
+    headers = {"Cache-Control": "no-store"}
+    ins_code = request.args.get("ins_code", "").strip()
+    symbol = normalize_symbol(request.args.get("symbol", ""))
+    if ins_code and (not ins_code.isascii() or not ins_code.isdigit() or len(ins_code) > 25):
+        return jsonify({"error": "شناسهٔ نماد معتبر نیست."}), 400, headers
+    if not ins_code and (not symbol or len(symbol) > 100):
+        return jsonify({"error": "نماد معتبر نیست."}), 400, headers
+    try:
+        if not ins_code:
+            instrument = find_stock_instrument(symbol)
+            ins_code = str((instrument or {}).get("insCode") or "")
+            if not ins_code.isascii() or not ins_code.isdigit() or len(ins_code) > 25:
+                return jsonify({"error": "نماد یافت نشد."}), 404, headers
+        data = fetch_tsetmc_json(
+            f"https://cdn.tsetmc.com/api/BestLimits/{ins_code}", attempts=1
+        )
+        raw_levels = data.get("bestLimits")
+        if not isinstance(raw_levels, list) or any(not isinstance(row, dict) for row in raw_levels):
+            raise ValueError("Invalid order book response")
+        levels = []
+        fields = {
+            "buy_count": "zOrdMeDem", "buy_volume": "qTitMeDem", "buy_price": "pMeDem",
+            "sell_price": "pMeOf", "sell_volume": "qTitMeOf", "sell_count": "zOrdMeOf",
+        }
+        for index, row in enumerate(raw_levels):
+            level = stock_integer(row.get("number") or row.get("row")) or index + 1
+            if not 1 <= level <= 5:
+                continue
+            item = {"level": level}
+            for name, source in fields.items():
+                value = stock_number(row.get(source))
+                if value is None or not isfinite(value) or value < 0:
+                    raise ValueError("Invalid order book level")
+                item[name] = value
+            levels.append(item)
+        levels.sort(key=lambda row: row["level"])
+        return jsonify({
+            "ins_code": ins_code, "levels": levels[:5],
+            "received_at": datetime.now(IRAN_TIMEZONE).isoformat(),
+        }), 200, headers
+    except (requests.RequestException, ValueError, TypeError, OSError):
+        return jsonify({"error": "دریافت سفارش‌ها ناموفق بود."}), 502, headers
+
+
 @app.route("/market-expectations")
 def get_market_expectations():
     use_saved_trade_value = request.args.get(

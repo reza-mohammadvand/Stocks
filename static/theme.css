@@ -2352,6 +2352,64 @@
     width: min(660px, 96vw);
 }
 
+.dashboard-shell .option-symbol-actions {
+    display: inline-flex;
+    direction: rtl;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.dashboard-shell .option-order-book-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+    padding: 0 2px;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--accent);
+    border: 1px solid rgba(27, 181, 239, 0.35);
+    background: transparent;
+}
+
+.dashboard-shell #option-order-book-modal {
+    z-index: 10020;
+}
+
+.dashboard-shell .option-order-book-link svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.dashboard-shell .option-order-book-card {
+    width: min(840px, 96vw);
+}
+
+.dashboard-shell #option-order-book-table {
+    width: 100%;
+    min-width: 560px;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashboard-shell #option-order-book-table :is(th, td) {
+    text-align: center;
+}
+
+.dashboard-shell #option-order-book-table .order-book-buy { color: var(--positive); }
+.dashboard-shell #option-order-book-table .order-book-sell { color: var(--negative); }
+.dashboard-shell #option-order-book-status { color: var(--copy-muted); font-size: 12px; }
+.dashboard-shell #option-order-book-status.is-stale { color: #ffd06a; }
+
 .dashboard-shell .option-strategy-entry-fields {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
@@ -2451,6 +2509,41 @@
     cursor: auto;
 }
 
+.dashboard-shell .covered-call-cost-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+    border: 1px solid rgba(27, 181, 239, 0.3);
+    border-radius: 12px;
+    background: rgba(3, 36, 64, 0.5);
+}
+
+.dashboard-shell .covered-call-cost-controls .field-with-label {
+    flex: 0 1 220px;
+    min-width: 0;
+}
+
+.dashboard-shell .covered-call-cost-controls input {
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+}
+
+.dashboard-shell .covered-call-cost-controls button {
+    min-height: 38px;
+    margin: 0;
+}
+
+.dashboard-shell #covered-call-cost-status {
+    align-self: center;
+    margin: 0;
+    font-size: 12px;
+    color: var(--copy-muted);
+}
+
 .dashboard-shell .stocks-table.covered-call-table {
     overflow: visible;
     min-width: 1360px;
@@ -2461,6 +2554,11 @@
 .dashboard-shell .covered-call-table th {
     height: 52px;
     padding: 0;
+}
+
+.dashboard-shell .covered-call-table :is(th, td):first-child {
+    width: 170px;
+    min-width: 170px;
 }
 
 .dashboard-shell .covered-call-table [data-covered-call-sort] {
