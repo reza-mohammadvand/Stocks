@@ -4,14 +4,15 @@ Stock Market Watch is a Persian, right-to-left dashboard for analysing the Irani
 
 ## Current interface
 
-The dashboard has eight main tabs:
+The dashboard has nine main tabs:
 
 - **Stocks**, the default first tab, reads immediately from SQLite and refreshes company, industry, and market-value data from TSETMC in the background.
 - **All Stocks** covers the complete TSETMC equity universe plus selected ETFs and serves finalized daily rows from SQLite.
 - **Watchlist** stores a persistent user-selected subset of symbols.
-- **Stock Strategy** applies enabled screening rules to current or archived rows.
+- **Stock Strategy** restores saved screening settings but waits for Run Filter before its first execution. Periodic refresh starts screening only after that manual run.
 - **Option Strategy** shows a covered-call table with sortable columns and filters for symbols and days to expiry.
 - **Options** presents option-based market-expectation analysis.
+- **Monthly Reports** covers **Folad and Kachad**, with sortable sales growth, annual sales forecasts, expected net margin, net profit, and expected P/E alongside company and report metadata. It supports symbol search and a manual report refresh.
 - **Commodities** lists products and their related stock symbols, with latest available prices, dates, units, and source links.
 - **Markets** presents six intraday Tehran-market charts today and is structured to expand with currency, gold, silver, copper, and other cross-market data.
 
@@ -27,7 +28,9 @@ Covered-call profit percentage uses an underlying purchase cost of `underlying p
 
 The covered-call table also supports a temporary cost-basis mode. Enter one underlying symbol and a per-share cost in rials, then Apply. Only that underlying's contracts are shown, every table formula and the underlying-price column use the entered cost, and profit percentage skips the `1.012` multiplier. Live option quotes continue refreshing. Sorting, the profit filter and effective annual returns use the recalculated values. Return to normal restores live underlying prices and the prior underlying filter. This mode does not modify saved positions or source quotes.
 
-Option Strategy also stores user-entered covered-call positions in SQLite. Registration accepts the underlying purchase price, call sale price, call symbol, underlying units and sold contract count. Contract size is verified through TSETMC. The My Strategies dialog shows breakeven, current underlying price, profit/loss, cost reduction, fixed strategy return and expiry, with removal and manual refresh controls. Its quotes update every 60 seconds from the shared option dataset, using last-trade prices. The option leg is calculated as sold contracts × contract size × (sale price − current option price).
+The covered-call filters include a minimum effective annual return entered as a percentage. Contracts pass when their calculated effective return is greater than or equal to that threshold; an empty input disables this filter. The profit-limit percentage column is no longer displayed.
+
+Option Strategy also stores user-entered covered-call positions in SQLite. Registration accepts the underlying purchase price, call sale price, call symbol, underlying units and sold contract count. Contract size is verified through TSETMC. The My Strategies dialog shows breakeven, current underlying price, strike, profit/loss, cost reduction, fixed strategy return and expiry, with edit, removal and manual refresh controls. Edit reuses the registration form, prefills its saved values, and updates the same record; changing only the numbers does not require live quotes. Its quotes update every 60 seconds from the shared option dataset, using last-trade prices. The option leg is calculated as sold contracts × contract size × (sale price − current option price).
 
 - Retrieves live Market Watch and best-order data from TSETMC.
 - Detects option symbols and maps them to their underlying stocks.
@@ -39,6 +42,71 @@ Option Strategy also stores user-entered covered-call positions in SQLite. Regis
 - Supports symbol search, expiry-day filters, sorting, and calculation details.
 - Keeps the last successful dataset visible during refresh and replaces it only after a new response is ready.
 - Refreshes market-expectation data automatically.
+
+### Monthly Reports
+
+The current report universe contains **Folad (`IRO1FOLD0001`)** and
+**Kachad (`IRO1CHML0001`, Chadormalu Mining and Industrial Company)**. Each
+symbol uses its own fiscal metadata, monthly reports, income statements,
+market cap, forecasts, margins, and expected valuation. Opening the tab
+bootstraps its public BourseView JSON data once. Subsequent visits immediately
+read SQLite; the **Refresh** button checks the provider again in a background
+worker. Existing rows remain visible during refresh and source failures. The
+displayed update date is the last successful refresh, using the Tehran calendar day without a time of day. Table widths adapt to the available space, units appear below headings, and header hover does not move or restyle their contents.
+
+Each row has a selection checkbox. Refresh targets selected symbols, or all
+enabled symbols when nothing is selected; the select-all checkbox also clears
+the selection. The refresh lookback defaults to zero (check the latest available
+report and fill missing source periods). A positive number checks announcements
+published during that many preceding days, including corrections to older
+periods. Publication timestamps and official tracking numbers come first from
+BourseView's public filings JSON, cross-checked against Codal. Its latest 50
+filings are used when they cover the requested window; older windows fall back
+to the paginated official Codal search API. An unavailable or insufficient
+source is reported rather than silently treated as having no announcements.
+Lookback refreshes also recognize newly published income statements, even when
+no new monthly sales report was published. Their announcement dates do not
+replace the monthly report's period or publication timestamp.
+Sales figures continue to come from BourseView. Raw filings and Codal responses
+are stored alongside the report data. The available public
+sales response covers a rolling set of months; previously saved months are
+retained. A lookback with no new announcements preserves the row's successful
+update time and values.
+
+The table shows the reporting month and successful update time per symbol.
+Fiscal year ends are displayed as a Persian day and month (for example,
+`۲۹ اسفند`), with the full fiscal date preserved for sorting and tooltips.
+Publication timestamps remain stored for lookback searches but have no table
+column. Growth percentages are displayed as rounded whole numbers; calculations
+and sorting retain their original precision. The latest-report switch filters
+for the **previous calendar month's** reporting period in Tehran: Dey shows
+Azar, and Farvardin shows Esfand of the previous year. The incomplete-data
+dialog lists affected symbols, missing columns, and the causes, including
+missing comparison months and source failures. Column units appear inline.
+
+All received company metadata, fiscal-year metadata, and monthly sales/production
+responses are stored in the separate `data/monthly_reports.db` SQLite database.
+Normalized monthly values are upserted by symbol, metric, year, and month. New
+reports and revisions update derived results without deleting older months.
+Changed raw responses are retained; identical responses reuse the stored payload
+and update its last-seen timestamp. This database is ignored by Git and is
+independent of `data/stocks.db`.
+
+- Sales calculations use **the actual monthly report's fiscal-YTD grand total**, retrieved through BourseView's authenticated `/productions/report` JSON endpoint (`periodicity=m`, `as_reported=true`, `currency=IRR`, 24 periods). The explicit sales grand-total row (`productionItemKey=4002`, `productKey=999999`) is used once; product rows are never added to it. Its million-rial unit is validated and normalized to rials.
+- Public `/stockMonthlyRevenue` chart data is retained for reference but is **never treated as cumulative report data**. Actual report totals are stored under the separate `report_cumulative_sales` metric. If detailed reports cannot be retrieved, the UI reports that gap instead of calculating from chart values.
+- Standalone monthly sales are `this report's cumulative grand total - previous report's cumulative grand total`, with the first month of each company's fiscal year using its cumulative figure directly. Prior-year comparisons use the corresponding actual prior-year report totals from the 24-period response and saved history.
+- After a fiscal year-end change, historical monthly and quarterly statements retain their own reported fiscal-month counters. A new fiscal year's first month/quarter resets independently of today's calendar. The prior-year YTD comparison sums standalone sales across the same calendar-month window as the current fiscal YTD, so an 11-month period is not compared with an old 8-month cumulative report. Incomplete history for such a window is reported rather than silently mixing periods.
+- Financial-YTD sales growth: `(latest cumulative sales / same-period previous-year cumulative sales - 1) * 100`. This equals the ratio of summed standalone monthly differences when all months are available, without repeatedly adding cumulative totals. A missing intermediate month does not invalidate this direct cumulative comparison.
+- Monthly sales growth: `(latest standalone monthly sales / previous standalone monthly sales - 1) * 100`. Missing adjacent cumulative figures leave monthly sales/growth blank; fiscal-year resets never subtract the previous year's final cumulative amount.
+- **Expected annual sales** adds actual fiscal-YTD sales to a sequential forecast through fiscal year-end. Each future month's standalone sales equals the immediately preceding actual/forecast month multiplied by `(same month's prior-year standalone sales / prior-year previous month's standalone sales)`. These are month-to-month factors, not percentage-point changes or a repeated annual growth rate. The forecast follows each company's fiscal calendar, includes decreases, and is recomputed as new actual reports arrive. At fiscal year-end it equals reported actual sales. Missing history, a nonpositive denominator, or negative sales leave the forecast blank with an explanation rather than returning a partial annual total. Values are stored in rials, displayed in HEMAT, and sortable at full precision; the monthly factors, estimates, actual YTD, and forecast subtotal are retained in the summary for audit.
+- **Expected net profit margin (%)** uses `50% * latest quarter's net margin + 30% * arithmetic mean of the last four consecutive quarter margins + 20% * the next fiscal quarter's margin one year earlier`. The seasonal quarter is derived from the income-statement calendar, independently of the latest monthly sales report. The API `/statements/income` is requested with `periodicity=q`, `as_reported=true`, `consolidated=false`, `currency=IRR`, eight periods, and actual scenarios. Sales (item 44) and net profit (item 66) come from the same nonconsolidated income statements; cumulative year-to-date amounts are differenced to standalone quarters, with the first fiscal quarter used directly. The denominator is quarterly statement sales, never monthly production-report sales. Losses and zero net income remain valid, while missing consecutive quarters, missing prior cumulative statements, fiscal-year changes, or nonpositive sales produce a dash and an explanation instead of changing the weights. Raw responses and normalized cumulative statements are retained in `quarterly_income` within `data/monthly_reports.db`. The summary preserves all four independent quarterly margins and each weighted component; the displayed percentage has two decimal places and sorts at full precision.
+- **Net profit** is the expected annual sales multiplied by the expected net margin divided by 100. It is stored in rials and displayed in HEMAT. **Expected P/E** divides the row's market cap by that expected net profit, using unrounded amounts in the same currency. Both columns sort at full precision and are recalculated/stored with report updates and cache migrations. Zero profit produces a dash for P/E with an explanation; negative profit produces the negative ratio defined by the formula. Missing inputs remain blank. A missing new market-cap response uses the same last positive cached market cap as the displayed market-value column.
+- The derived monthly breakdown is persisted in the summary, while original API responses and source amounts remain unchanged. Versioned calculation migration recomputes existing summaries without fetching data again or changing their source-update timestamps. Negative monthly differences are retained as calculated and reported in the incomplete-data dialog.
+- Fiscal-year boundaries come from company metadata; incomplete comparisons and nonpositive denominators show a dash.
+- Market cap is fetched from the same public company API and displayed in HEMAT (10^13 rials).
+- `GET /monthly-reports` reads the cached row and refresh status; `GET /monthly-reports?refresh=1` starts a refresh. Repeated clicks cannot create overlapping workers.
+- `POST /monthly-reports/refresh` accepts `{"days": 7, "symbols": ["فولاد", "کچاد"]}`. `days: 0` is the normal mode; an empty `symbols` list means all enabled symbols. Invalid selections are rejected rather than widening the refresh scope.
+- Public metadata uses anonymous requests. Detailed reports require an authorized BourseView account. The application reads `BOURSEVIEW_USERNAME` / `BOURSEVIEW_PASSWORD` environment variables, or the current user's Windows Credential Manager generic credential `StockDashboard/BourseView`. Account credentials are kept outside the repository and SQLite; authenticated session cookies remain in memory. Normal Mofid sign-in, CSRF fields, and the BourseView callback are used. A login that requires manual verification stops and reports the need for user action.
 
 ### Stocks
 
@@ -63,12 +131,15 @@ Option Strategy also stores user-entered covered-call positions in SQLite. Regis
 - Scales share and volume figures to fixed million/billion units shown on a second header line while retaining the exact value as a tooltip.
 - Links every stock symbol directly to its official TSETMC instrument page.
 - Supports horizontal table scrolling with the scrollbar, touch gestures, or mouse drag.
+- Large Stocks, All Stocks, Stock Strategy and covered-call tables keep the complete dataset in memory while mounting only rows near the viewport. Search, industry grouping, sorting, counts and exports still use all matching rows. The frozen header/symbol controller updates only the necessary scroll offsets, and Persian number formatters are reused between cells.
+- Price and strategy history coverage scans run in background workers and are throttled to once per five minutes for an unchanged symbol universe. Page and catalogue requests do not wait for those scans. Live quote refresh intervals remain unchanged.
 - Keeps the stock-table header visible inside a height-limited, vertically scrollable table area.
 - Lets users hide or restore columns; the selection is saved in browser storage.
 - Includes a persistent watchlist tab where symbols can be added directly from the Stocks table or removed from the Watchlist. Watchlist rows are stored in SQLite, reuse the full stock-column set, and remain available after a page refresh.
 - Includes a Strategy tab that combines enabled filters with AND logic and can run against either the curated top-stock list or the complete-market universe. Trading value uses a configurable multiple of its N-day average (default 1×/30 days), and suspicious volume uses the same model with a 3×/30-day default. Trading value, free-float turnover, real buy power, suspicious volume, and money-flow quality use fixed greater-than-or-equal comparisons; real-money flow supports positive-day streaks and comparison with its N-day average. Daily averages use the selected universe's SQLite snapshots, report partial history, and exclude zero or missing values.
 - Adds an industry-relative growth rule that calculates each symbol's N-session closing-price return, compares it with the simple average return of its own industry, and keeps symbols below that average while reporting the percentage-point gap.
 - Adds quick buy-queue and sell-queue rankings in the Strategy toolbar. Both support live or previous-day data, rank by queue value, and show traded value, traded share of total value, and consecutive queue days.
+- The Strategy tab's latest-saved-data switch also controls both queue rankings. Saved mode reads each symbol's latest complete daily snapshot without requesting live quotes or mixing live fields into the calculation. The separate previous-day queue switch takes precedence and excludes today's snapshots. Queue history uses complete daily snapshots rather than adjusted-price or indicator-only backfills.
 - Adds configurable RSI, EMA, and MACD strategy rules based on archived daily closing prices. RSI supports a custom period, single threshold, or inclusive lower/upper range. EMA can compare the closing price with one EMA or detect a real upward/downward crossover between custom short and long periods. MACD supports custom fast, slow, and signal periods plus Signal/zero-line comparisons. Symbols with insufficient history are excluded with a coverage warning.
 - Automatically backfills 500 TSETMC trading sessions of closing prices for every complete-market symbol. This covers every supported RSI, EMA, and MACD period, including the maximum MACD slow-plus-signal lookback. Historical closes are adjusted onto the newest price scale by chaining TSETMC's previous-close field across corporate actions; later eligible daily closes are appended once and feed RSI, EMA, and MACD dynamically.
 - Backfills 60 trading sessions of every non-technical Strategy metric from TSETMC price/value and client-type history: trading value, price power, real-money flow, per-capita real buy/sell values, real buy power, and money-flow quality. Historical free-float turnover is marked as estimated because it uses the latest available share count and free-float percentage; newly archived daily values are exact.

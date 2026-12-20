@@ -1,3 +1,12 @@
+const dashboardNumberFormatters = new Map();
+function getDashboardNumberFormatter(options = {}) {
+    const key = JSON.stringify(options);
+    if (!dashboardNumberFormatters.has(key)) {
+        dashboardNumberFormatters.set(key, new Intl.NumberFormat("fa-IR", options));
+    }
+    return dashboardNumberFormatters.get(key);
+}
+
 let originalData = [];
 let filteredData = [];
 
@@ -186,6 +195,7 @@ let stockWatchlistAutoRefreshTimer = null;
 const hiddenStockWatchlistColumns = new Set();
 
 let stockStrategyLoaded = false;
+let stockStrategyStarted = false;
 let stockStrategyLoading = false;
 let stockStrategyReloadPending = false;
 let stockStrategyUseSavedData = false;
@@ -223,10 +233,10 @@ const watchMarketClockFormatter = new Intl.DateTimeFormat("en-GB", {
     minute: "2-digit",
     hourCycle: "h23"
 });
-const watchMarketNumberFormatter = new Intl.NumberFormat("fa-IR", {
+const watchMarketNumberFormatter = getDashboardNumberFormatter({
     maximumFractionDigits: 1
 });
-const watchMarketSignedFormatter = new Intl.NumberFormat("fa-IR", {
+const watchMarketSignedFormatter = getDashboardNumberFormatter({
     maximumFractionDigits: 1,
     signDisplay: "exceptZero"
 });
@@ -4652,10 +4662,10 @@ function formatExpectationNumber(value, digits = 0) {
     if (value === null || value === undefined || Number.isNaN(Number(value))) {
         return "—";
     }
-    return Number(value).toLocaleString("fa-IR", {
+    return getDashboardNumberFormatter({
         minimumFractionDigits: digits,
         maximumFractionDigits: digits
-    });
+    }).format(Number(value));
 }
 
 function formatExpectationPercent(value, digits = 2) {
@@ -4895,7 +4905,6 @@ const coveredCallColumns = {
     strike: formatExpectationNumber,
     tradeValue: value => value === null ? "—" : formatExpectationNumber(value / 1_000_000, 2),
     costPercent: formatExpectationPercent,
-    profitLimitPercent: formatExpectationPercent,
     breakEven: formatExpectationNumber,
     strategyProfit: formatExpectationNumber,
     profitPercent: formatExpectationPercent,
@@ -4912,6 +4921,7 @@ const coveredCallPriceInputs = {
 };
 
 let savedOptionStrategies = [];
+let editingOptionStrategy = null;
 const savedOptionQuotes = new Map();
 let savedOptionQuoteTime = null;
 let refreshSavedOptionQuotesOnResponse = false;
@@ -4976,6 +4986,7 @@ function renderSavedOptionStrategies() {
         row.dataset.strategyId = strategy.id;
         const fields = [
             strategy.option_symbol, formatExpectationNumber(result.breakEven), formatExpectationNumber(quote.base_price),
+            formatExpectationNumber(strategy.strike),
             formatExpectationPercent(result.profitPercent), formatExpectationNumber(result.x), formatExpectationNumber(result.y),
             formatExpectationPercent(result.reductionPercent), formatExpectationPercent(result.fixedProfitPercent), strategy.expiry_date || "—"
         ];
@@ -4983,7 +4994,7 @@ function renderSavedOptionStrategies() {
         appendOptionOrderBookLink(row.cells[0], strategy.option_symbol);
         row.cells[0].title = `${strategy.base_symbol}؛ ${formatExpectationNumber(strategy.option_quantity)} قرارداد × ${formatExpectationNumber(strategy.contract_size)} واحد`;
         row.cells[2].title = quote.updated_at ? `آخرین قیمت دریافت‌شده ${formatExpectationTimestamp(quote.updated_at)}` : "قیمت دریافت نشده است";
-        for (const [index, value] of [[3, result.profitPercent], [4, result.x], [5, result.y]]) {
+        for (const [index, value] of [[4, result.profitPercent], [5, result.x], [6, result.y]]) {
             if (Number.isFinite(value)) row.cells[index].className = value > 0 ? "saved-strategy-profit-positive" : value < 0 ? "saved-strategy-profit-negative" : "";
         }
         const remove = document.createElement("button");
@@ -4992,13 +5003,22 @@ function renderSavedOptionStrategies() {
         remove.dataset.deleteStrategy = strategy.id;
         remove.textContent = "×";
         remove.setAttribute("aria-label", `حذف استراتژی ${strategy.option_symbol}`);
-        row.insertCell().append(remove);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "edit-option-strategy";
+        edit.dataset.editStrategy = strategy.id;
+        edit.textContent = "ویرایش";
+        edit.setAttribute("aria-label", `ویرایش استراتژی ${strategy.option_symbol}`);
+        const actions = document.createElement("div");
+        actions.className = "saved-option-strategy-actions";
+        actions.append(edit, remove);
+        row.insertCell().append(actions);
         fragment.append(row);
     }
     if (!savedOptionStrategies.length) {
         const empty = document.createElement("tr");
         const cell = empty.insertCell();
-        cell.colSpan = 10;
+        cell.colSpan = 11;
         cell.textContent = "هنوز استراتژی ثبت نشده است.";
         fragment.append(empty);
     }
@@ -5008,7 +5028,12 @@ function renderSavedOptionStrategies() {
 }
 
 function closeSavedOptionModal(id) {
+    if (id === "register-option-strategy-modal" && document.getElementById("save-option-strategy").disabled) return;
     document.getElementById(id).hidden = true;
+    if (id === "register-option-strategy-modal" && editingOptionStrategy) {
+        editingOptionStrategy = null;
+        document.getElementById("my-option-strategies-modal").hidden = false;
+    }
     syncExpectationModalBodyState();
 }
 
@@ -5033,9 +5058,22 @@ async function openSavedOptionStrategies() {
     }
 }
 
-function openRegisterOptionStrategy() {
+function openRegisterOptionStrategy(strategy = null) {
     const form = document.getElementById("register-option-strategy-form");
     form.reset();
+    editingOptionStrategy = strategy;
+    document.getElementById("register-option-strategy-title").textContent = strategy ? "ویرایش استراتژی" : "ثبت استراتژی";
+    document.getElementById("save-option-strategy").textContent = strategy ? "ذخیره تغییرات" : "ثبت";
+    if (strategy) {
+        for (const [id, field] of [
+            ["saved-strategy-symbol", "option_symbol"],
+            ["saved-strategy-base-price", "base_purchase_price"],
+            ["saved-strategy-sale-price", "option_sale_price"],
+            ["saved-strategy-base-quantity", "base_quantity"],
+            ["saved-strategy-option-quantity", "option_quantity"]
+        ]) document.getElementById(id).value = strategy[field];
+        document.getElementById("my-option-strategies-modal").hidden = true;
+    }
     document.getElementById("register-option-strategy-status").hidden = true;
     document.getElementById("register-option-strategy-modal").hidden = false;
     syncExpectationModalBodyState();
@@ -5047,7 +5085,10 @@ async function submitSavedOptionStrategy(event) {
     const submit = document.getElementById("save-option-strategy");
     if (submit.disabled) return;
     const status = document.getElementById("register-option-strategy-status");
-    const option = currentCallOptions().get(normalizeSymbol(document.getElementById("saved-strategy-symbol").value));
+    const editing = editingOptionStrategy;
+    const symbol = normalizeSymbol(document.getElementById("saved-strategy-symbol").value);
+    const option = currentCallOptions().get(symbol)
+        || (editing && normalizeSymbol(editing.option_symbol) === symbol ? { symbol: editing.option_symbol } : null);
     status.hidden = true;
     if (!option) {
         status.textContent = "نماد اختیار خرید واردشده در داده‌های فعلی یافت نشد؛ نام نماد را بررسی یا داده‌ها را بروزرسانی کنید.";
@@ -5056,8 +5097,8 @@ async function submitSavedOptionStrategy(event) {
     }
     submit.disabled = true;
     try {
-        const response = await fetch("/saved-option-strategies", {
-            method: "POST", headers: { "Content-Type": "application/json" },
+        const response = await fetch(editing ? `/saved-option-strategies/${editing.id}` : "/saved-option-strategies", {
+            method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 option_symbol: option.symbol, base_symbol: option.base_symbol, ins_code: option.ins_code,
                 strike: option.strike, expiry_date: option.expiry_date,
@@ -5069,8 +5110,10 @@ async function submitSavedOptionStrategy(event) {
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "ثبت استراتژی ناموفق بود.");
-        savedOptionStrategies.unshift(data.strategy);
+        if (editing) savedOptionStrategies = savedOptionStrategies.map(item => item.id === editing.id ? data.strategy : item);
+        else savedOptionStrategies.unshift(data.strategy);
         captureSavedOptionQuotes();
+        submit.disabled = false;
         closeSavedOptionModal("register-option-strategy-modal");
         await openSavedOptionStrategies();
     } catch (error) { status.textContent = error.message; status.hidden = false; }
@@ -5078,7 +5121,7 @@ async function submitSavedOptionStrategy(event) {
 }
 
 function initializeSavedOptionStrategies() {
-    document.getElementById("register-option-strategy").addEventListener("click", openRegisterOptionStrategy);
+    document.getElementById("register-option-strategy").addEventListener("click", () => openRegisterOptionStrategy());
     document.getElementById("show-my-option-strategies").addEventListener("click", openSavedOptionStrategies);
     document.getElementById("register-option-strategy-form").addEventListener("submit", submitSavedOptionStrategy);
     for (const [selector, id] of [["[data-close-register-option-strategy]", "register-option-strategy-modal"], ["[data-close-my-option-strategies]", "my-option-strategies-modal"]]) {
@@ -5096,6 +5139,12 @@ function initializeSavedOptionStrategies() {
         if (coveredCallLoadError) document.getElementById("my-option-strategies-status").textContent = "بروزرسانی قیمت‌ها ناموفق بود؛ آخرین قیمت‌ها نمایش داده می‌شوند.";
     });
     document.getElementById("my-option-strategies-table").addEventListener("click", async event => {
+        const edit = event.target.closest("[data-edit-strategy]");
+        if (edit) {
+            const strategy = savedOptionStrategies.find(item => String(item.id) === edit.dataset.editStrategy);
+            if (strategy) openRegisterOptionStrategy(strategy);
+            return;
+        }
         const button = event.target.closest("[data-delete-strategy]");
         if (!button || button.disabled) return;
         button.disabled = true;
@@ -5343,7 +5392,9 @@ function renderCoveredCallStrategy() {
     const maxDays = document.getElementById("covered-call-max-days");
     const minTradeValue = document.getElementById("covered-call-min-trade-value");
     const minProfit = document.getElementById("covered-call-min-profit");
+    const minEffectiveReturn = document.getElementById("covered-call-min-effective-return");
     const minimumProfit = minProfit.value === "" ? null : minProfit.valueAsNumber;
+    const minimumEffectiveReturn = minEffectiveReturn.value === "" ? null : minEffectiveReturn.valueAsNumber;
     const hasDaysFilter = minDays.value !== "" || maxDays.value !== "";
     const minimum = minDays.value ? minDays.valueAsNumber : 0;
     const maximum = maxDays.value ? maxDays.valueAsNumber : Infinity;
@@ -5366,18 +5417,24 @@ function renderCoveredCallStrategy() {
         return;
     }
 
+    if (!minEffectiveReturn.validity.valid || (minimumEffectiveReturn !== null && !Number.isFinite(minimumEffectiveReturn))) {
+        wrapper.hidden = true;
+        status.textContent = "حداقل بازدهی مؤثر معتبر نیست.";
+        return;
+    }
+
     const rows = buildCoveredCallRows(marketExpectationsData).filter(row =>
         (!baseQueries.length || baseQueries.some(query => normalizeDashboardSearch(row.base).includes(query)))
         && (!optionQueries.length || optionQueries.some(query => normalizeDashboardSearch(row.symbol).includes(query)))
         && (!hasDaysFilter || (row.days !== null && row.days >= minimum && row.days <= maximum))
         && (minimumTradeValue === null || (row.tradeValue !== null && row.tradeValue >= minimumTradeValue))
         && (minimumProfit === null || (Number.isFinite(row.profitPercent) && row.profitPercent >= minimumProfit))
+        && (minimumEffectiveReturn === null || (Number.isFinite(row.effectiveReturn) && row.effectiveReturn >= minimumEffectiveReturn))
     );
     if (coveredCallSort.key) rows.sort(compareCoveredCallRows);
 
     const table = document.getElementById("covered-call-table");
-    const fragment = document.createDocumentFragment();
-    for (const row of rows) {
+    const createRow = row => {
         const tr = document.createElement("tr");
         for (const [key, format] of Object.entries(coveredCallColumns)) {
             const cell = tr.insertCell();
@@ -5403,9 +5460,11 @@ function renderCoveredCallStrategy() {
                 appendOptionOrderBookLink(cell, row.symbol, row.insCode);
             }
         }
-        fragment.append(tr);
-    }
-    table.tBodies[0].replaceChildren(fragment);
+        return tr;
+    };
+    renderWindowedTableBody(wrapper, table, rows, createRow, {
+        columns: Object.keys(coveredCallColumns).length, rowHeight: 48
+    });
     table.querySelectorAll("[data-covered-call-sort]").forEach(button => {
         const active = button.dataset.coveredCallSort === coveredCallSort.key;
         const direction = active ? coveredCallSort.direction : null;
@@ -5956,7 +6015,7 @@ function applyOptionFilter(event) {
         }).join("")
         : `<tr><td colspan="8" class="expectations-no-result">اختیاری مطابق این دو شرط پیدا نشد.</td></tr>`;
 
-    const formatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
+    const formatter = getDashboardNumberFormatter({ maximumFractionDigits: 2 });
     const optionTypeLabel = includeCalls && includePuts
         ? "اختیار خرید و فروش"
         : includeCalls ? "اختیار خرید" : "اختیار فروش";
@@ -6558,7 +6617,7 @@ function formatWatchMarketPrice(value) {
         : Math.abs(number) < 10_000
             ? 1
             : 0;
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits
     }).format(number);
 }
@@ -7091,7 +7150,7 @@ let commodityData = null;
 let commodityRefreshRunning = false;
 let commodityRefreshTimer = null;
 const COMMODITY_SYMBOL_PREVIEW_LIMIT = 3;
-const commodityPriceFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 4 });
+const commodityPriceFormatter = getDashboardNumberFormatter({ maximumFractionDigits: 4 });
 const commodityDateFormatter = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     timeZone: "Asia/Tehran",
     year: "numeric",
@@ -7311,6 +7370,7 @@ const APP_TAB_ORDER = [
     "strategy-tab",
     "option-strategy-tab",
     "options-tab",
+    "monthly-reports-tab",
     "commodities-tab",
     "watch-tab"
 ];
@@ -7406,6 +7466,7 @@ function setActiveAppTab(tabId) {
     const isStrategyTab = tabId === "strategy-tab";
     const isOptionStrategyTab = tabId === "option-strategy-tab";
     const isOptionsTab = tabId === "options-tab";
+    const isMonthlyReportsTab = tabId === "monthly-reports-tab";
     const isWatchTab = tabId === "watch-tab";
     const isCommodityTab = tabId === "commodities-tab";
 
@@ -7434,7 +7495,9 @@ function setActiveAppTab(tabId) {
     }
 
     if (heroImage) {
-        const nextHeroSource = isStocksTab
+        const nextHeroSource = isMonthlyReportsTab
+            ? heroImage.dataset.monthlyReportsSrc
+            : isStocksTab
             ? heroImage.dataset.stocksSrc
             : isAllStocksTab
                 ? heroImage.dataset.allStocksSrc
@@ -7449,7 +7512,9 @@ function setActiveAppTab(tabId) {
                     : isOptionsTab
                         ? heroImage.dataset.optionsSrc
                         : heroImage.dataset.marketsSrc;
-        const nextHeroAlt = isStocksTab
+        const nextHeroAlt = isMonthlyReportsTab
+            ? "گزارش ماهیانه شرکت‌ها"
+            : isStocksTab
             ? "تصویر تحلیلی بازار سهام"
             : isAllStocksTab
                 ? "تصویر تحلیلی تمام سهام‌های بازار"
@@ -7473,7 +7538,9 @@ function setActiveAppTab(tabId) {
     }
 
     if (pageTitle) {
-        pageTitle.textContent = isStocksTab
+        pageTitle.textContent = isMonthlyReportsTab
+            ? "گزارش ماهیانه"
+            : isStocksTab
             ? "دیدبان بازار سهام"
             : isAllStocksTab
                 ? "تمام سهام‌ها"
@@ -7506,7 +7573,6 @@ function setActiveAppTab(tabId) {
         setStockColumnMenu(false);
         setAllStockColumnMenu(false);
         setStockWatchlistColumnMenu(false);
-        loadStockStrategy();
     } else if (isWatchTab) {
         setStockColumnMenu(false);
         setAllStockColumnMenu(false);
@@ -7517,6 +7583,7 @@ function setActiveAppTab(tabId) {
         setAllStockColumnMenu(false);
         setStockWatchlistColumnMenu(false);
         if (isCommodityTab) loadCommodities();
+        if (isMonthlyReportsTab) loadMonthlyReports();
         if (isOptionStrategyTab) {
             renderCoveredCallStrategy();
             loadMarketExpectations();
@@ -7535,6 +7602,7 @@ function initializeAppTabs() {
                 "strategy-tab": "#strategy",
                 "option-strategy-tab": "#option-strategy",
                 "options-tab": "#options",
+                "monthly-reports-tab": "#monthly-reports",
                 "watch-tab": "#markets",
                 "commodities-tab": "#commodities"
             }[button.dataset.appTab] || "#stocks";
@@ -7544,6 +7612,7 @@ function initializeAppTabs() {
 
     const initialTab = {
         "#options": "options-tab",
+        "#monthly-reports": "monthly-reports-tab",
         "#all-stocks": "all-stocks-tab",
         "#watchlist": "watchlist-tab",
         "#strategy": "strategy-tab",
@@ -7989,7 +8058,7 @@ function createStockNoteCard(note) {
 
     const importance = document.createElement("span");
     importance.className = "stock-note-importance";
-    importance.textContent = `اهمیت ${new Intl.NumberFormat("fa-IR").format(note.importance)}`;
+    importance.textContent = `اهمیت ${getDashboardNumberFormatter().format(note.importance)}`;
 
     const date = document.createElement("span");
     date.className = "stock-note-date";
@@ -8052,7 +8121,7 @@ function renderStockNotes(notes) {
             const name = document.createElement("strong");
             name.textContent = symbol;
             const count = document.createElement("small");
-            count.textContent = `${new Intl.NumberFormat("fa-IR").format(symbolNotes.length)} یادداشت`;
+            count.textContent = `${getDashboardNumberFormatter().format(symbolNotes.length)} یادداشت`;
             heading.append(name, count);
             group.appendChild(heading);
         }
@@ -8081,7 +8150,7 @@ async function loadStockNotes() {
         stockNotesCurrentItems = Array.isArray(payload.notes) ? payload.notes : [];
         renderStockNotes(stockNotesCurrentItems);
         setStockNotesStatus(
-            `${new Intl.NumberFormat("fa-IR").format(stockNotesCurrentItems.length)} یادداشت`
+            `${getDashboardNumberFormatter().format(stockNotesCurrentItems.length)} یادداشت`
         );
     } catch (error) {
         console.error("Stock notes error:", error);
@@ -8658,53 +8727,121 @@ function initializeStockTableDragScroll(wrapperOrId = "stocks-table-wrap") {
 }
 
 const frozenStockTableControllers = new WeakMap();
+const windowedTableControllers = new WeakMap();
+
+// Keep the full sorted dataset in memory; mount only the rows near the viewport.
+function renderWindowedTableBody(wrapper, table, items, createRow, { columns, rowHeight = 54 }) {
+    let controller = windowedTableControllers.get(wrapper);
+    if (!controller) {
+        let frame = null;
+        let data = null;
+        let lastRange = "";
+        let version = 0;
+        let mountedRows = new Map();
+        let mounted = null;
+        const draw = () => {
+            frame = null;
+            if (!data) return;
+            const { items, createRow, columns, rowHeight } = data;
+            const virtual = items.length > 80;
+            const headerHeight = table.tHead?.offsetHeight || 54;
+            const viewportRows = Math.ceil((wrapper.clientHeight || 640) / rowHeight);
+            const visible = viewportRows + 16;
+            const viewportStart = Math.max(0, Math.floor((wrapper.scrollTop - headerHeight) / rowHeight));
+            const viewportEnd = Math.min(items.length, viewportStart + viewportRows + 1);
+            if (virtual && mounted?.version === version
+                && (mounted.start === 0 || viewportStart >= mounted.start + 2)
+                && (mounted.end === items.length || viewportEnd <= mounted.end - 2)) return;
+            const start = virtual ? Math.min(Math.max(0, items.length - visible),
+                Math.max(0, Math.floor((wrapper.scrollTop - headerHeight) / rowHeight) - 8)) : 0;
+            const end = virtual ? Math.min(items.length, start + visible) : items.length;
+            const range = `${version}:${start}:${end}`;
+            if (range === lastRange) return;
+            lastRange = range;
+            mounted = { version, start, end };
+            const fragment = document.createDocumentFragment();
+            const nextRows = new Map();
+            const focused = table.tBodies[0].contains(document.activeElement) ? document.activeElement : null;
+            const spacer = height => {
+                if (!height) return;
+                const row = document.createElement("tr");
+                row.className = "table-window-spacer";
+                row.setAttribute("aria-hidden", "true");
+                const cell = row.insertCell();
+                cell.colSpan = columns;
+                cell.style.height = `${height}px`;
+                fragment.append(row);
+            };
+            spacer(start * rowHeight);
+            for (let index = start; index < end; index++) {
+                const row = mountedRows.get(index) || createRow(items[index]);
+                row.classList.toggle("table-window-row", virtual);
+                row.setAttribute("aria-rowindex", String(index + (table.tHead?.rows.length || 1) + 1));
+                fragment.append(row);
+                nextRows.set(index, row);
+            }
+            spacer((items.length - end) * rowHeight);
+            table.tBodies[0].replaceChildren(fragment);
+            mountedRows = nextRows;
+            if (focused?.isConnected) focused.focus({ preventScroll: true });
+            table.setAttribute("aria-rowcount", String(items.length + (table.tHead?.rows.length || 1)));
+            frozenStockTableControllers.get(wrapper)?.refresh();
+        };
+        const schedule = () => {
+            if (frame === null) frame = requestAnimationFrame(draw);
+        };
+        controller = {
+            update(next) {
+                data = next;
+                version++;
+                mountedRows.clear();
+                table.style.setProperty("--table-window-row-height", `${next.rowHeight}px`);
+                if (frame !== null) cancelAnimationFrame(frame);
+                frame = null;
+                draw();
+            },
+            schedule
+        };
+        wrapper.addEventListener("scroll", schedule, { passive: true });
+        new ResizeObserver(schedule).observe(wrapper);
+        windowedTableControllers.set(wrapper, controller);
+    }
+    controller.update({ items, createRow, columns, rowHeight });
+}
 
 function initializeFrozenStockTable(wrapper, table) {
     if (!wrapper || !table) return;
 
     const existingController = frozenStockTableControllers.get(wrapper);
     if (existingController) {
-        existingController.schedule();
+        existingController.refresh();
         return;
     }
 
     let animationFrame = null;
+    let headers = [];
+    let pinnedCells = [];
+    let lastX = null;
+    let lastY = null;
     const sync = () => {
         animationFrame = null;
-        const headers = [...table.querySelectorAll("thead th")];
-        const pinnedCells = [
-            ...table.querySelectorAll(
-                "thead th.stocks-pinned-symbol, tbody td.stocks-pinned-symbol"
-            )
-        ];
+        if (!wrapper.getClientRects().length) return;
         if (!headers.length || !pinnedCells.length) return;
-
-        headers.forEach(header => {
-            header.style.transform = "none";
-        });
-        pinnedCells.forEach(cell => {
-            if (!cell.closest("thead")) cell.style.transform = "none";
-        });
-
-        const wrapperRect = wrapper.getBoundingClientRect();
-        const firstHeaderRect = headers[0].getBoundingClientRect();
-        const pinnedRect = pinnedCells[0].getBoundingClientRect();
-        const verticalOffset = Math.max(
-            0,
-            wrapperRect.top + 1 - firstHeaderRect.top
-        );
-        const horizontalOffset = wrapperRect.right - 1 - pinnedRect.right;
-
-        headers.forEach(header => {
-            const x = header.classList.contains("stocks-pinned-symbol")
-                ? horizontalOffset
-                : 0;
-            header.style.transform = `translate3d(${x}px, ${verticalOffset}px, 0)`;
-        });
-        pinnedCells.forEach(cell => {
-            if (cell.closest("thead")) return;
-            cell.style.transform = `translate3d(${horizontalOffset}px, 0, 0)`;
-        });
+        const verticalOffset = wrapper.scrollTop;
+        const horizontalOffset = wrapper.scrollLeft;
+        if (lastX !== horizontalOffset || lastY !== verticalOffset) {
+            headers.forEach(header => {
+                const x = header.classList.contains("stocks-pinned-symbol") ? horizontalOffset : 0;
+                header.style.transform = `translate3d(${x}px, ${verticalOffset}px, 0)`;
+            });
+        }
+        if (lastX !== horizontalOffset) {
+            pinnedCells.forEach(cell => {
+                cell.style.transform = `translate3d(${horizontalOffset}px, 0, 0)`;
+            });
+        }
+        lastX = horizontalOffset;
+        lastY = verticalOffset;
     };
 
     const schedule = () => {
@@ -8715,8 +8852,15 @@ function initializeFrozenStockTable(wrapper, table) {
     wrapper.classList.add("has-frozen-pane-js");
     wrapper.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
-    frozenStockTableControllers.set(wrapper, { schedule });
-    schedule();
+    const refresh = () => {
+        headers = [...table.querySelectorAll("thead th")];
+        pinnedCells = [...table.querySelectorAll("tbody td.stocks-pinned-symbol")];
+        lastX = null;
+        lastY = null;
+        schedule();
+    };
+    frozenStockTableControllers.set(wrapper, { schedule, refresh });
+    refresh();
 }
 
 function formatCompactMarketValue(value) {
@@ -8724,7 +8868,7 @@ function formatCompactMarketValue(value) {
     if (!Number.isFinite(numericValue)) return "—";
 
     const hemmat = numericValue / 10_000_000_000_000;
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits: 0
     }).format(hemmat);
 }
@@ -8734,7 +8878,7 @@ function formatTradeValue(value) {
     if (!Number.isFinite(numericValue)) return "—";
 
     const billionToman = numericValue / 10_000_000_000;
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits: 2
     }).format(billionToman);
 }
@@ -8744,7 +8888,7 @@ function formatStockPerCapita(value) {
     if (!Number.isFinite(numericValue)) return "—";
 
     const millionToman = numericValue / 10_000_000;
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits: millionToman >= 100 ? 0 : 2
     }).format(millionToman);
 }
@@ -8752,7 +8896,7 @@ function formatStockPerCapita(value) {
 function formatStockRatio(value) {
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue)) return "—";
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits: 2
     }).format(numericValue);
 }
@@ -8784,7 +8928,7 @@ function formatDollarTradeValue(value) {
         : absoluteValue >= 10
             ? 1
             : 2;
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits
     }).format(thousandDollar);
 }
@@ -8800,7 +8944,7 @@ function formatStockInteger(value) {
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue)) return "—";
 
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         maximumFractionDigits: 0
     }).format(numericValue);
 }
@@ -8811,7 +8955,7 @@ function formatStockChangePercent(value) {
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue)) return "—";
 
-    return `${new Intl.NumberFormat("fa-IR", {
+    return `${getDashboardNumberFormatter({
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
         signDisplay: "exceptZero"
@@ -8949,7 +9093,7 @@ function formatScaledStockNumber(value, divisor) {
     const scaledAbsoluteValue = Math.abs(scaledValue);
     const maximumFractionDigits = scaledAbsoluteValue >= 10 ? 1 : 2;
 
-    return `${new Intl.NumberFormat("fa-IR", {
+    return `${getDashboardNumberFormatter({
         maximumFractionDigits
     }).format(scaledValue)}`;
 }
@@ -8969,14 +9113,14 @@ function formatStockCell(column, value, useDollar = stockTradeValueInUsd) {
     if (column.format === "percent") {
         const numericValue = Number(value);
         if (!Number.isFinite(numericValue)) return "—";
-        return `${new Intl.NumberFormat("fa-IR", {
+        return `${getDashboardNumberFormatter({
             maximumFractionDigits: 2
         }).format(numericValue)}٪`;
     }
     if (column.format === "precisePercent") {
         const numericValue = Number(value);
         if (!Number.isFinite(numericValue)) return "—";
-        return `${new Intl.NumberFormat("fa-IR", {
+        return `${getDashboardNumberFormatter({
             maximumFractionDigits: Math.abs(numericValue) < 0.1 ? 4 : 2
         }).format(numericValue)}٪`;
     }
@@ -9053,7 +9197,7 @@ function updateStockCount(visibleCount) {
     const count = document.getElementById("stocks-count");
     if (!count) return;
 
-    const formatter = new Intl.NumberFormat("fa-IR");
+    const formatter = getDashboardNumberFormatter();
     count.textContent = visibleCount === stockCatalogRows.length
         ? `${formatter.format(stockCatalogRows.length)} نماد`
         : `${formatter.format(visibleCount)} از ${formatter.format(stockCatalogRows.length)} نماد`;
@@ -9122,7 +9266,7 @@ function historyChartButtonMarkup({ kind, key = "", name = "", label, unit = "" 
 function formatHistoryChartNumber(value, digits = 2) {
     const number = Number(value);
     if (!Number.isFinite(number)) return "—";
-    return new Intl.NumberFormat("fa-IR", {
+    return getDashboardNumberFormatter({
         minimumFractionDigits: 0,
         maximumFractionDigits: digits
     }).format(number);
@@ -9679,12 +9823,12 @@ function renderStockTable() {
         cell.className = "stocks-no-columns";
         cell.textContent = "هیچ ستونی برای نمایش انتخاب نشده است.";
         row.appendChild(cell);
-        tableBody.replaceChildren(row);
+        renderWindowedTableBody(tableWrapper, table, [row], item => item, { columns: 1, rowHeight: 64 });
         syncFrozenPanes();
         return;
     }
 
-    const rowsFragment = document.createDocumentFragment();
+    const entries = [];
 
     if (displayRows.length === 0) {
         const row = document.createElement("tr");
@@ -9693,12 +9837,17 @@ function renderStockTable() {
         cell.colSpan = visibleColumns.length;
         cell.textContent = "نمادی مطابق فیلتر انتخاب‌شده پیدا نشد.";
         row.appendChild(cell);
-        tableBody.replaceChildren(row);
+        renderWindowedTableBody(tableWrapper, table, [row], item => item, {
+            columns: visibleColumns.length, rowHeight: 64
+        });
         syncFrozenPanes();
         return;
     }
 
-    const appendStockRow = (stock, grouped = false) => {
+    const appendStockRow = (stock, grouped = false) => entries.push({ stock, grouped });
+    const createRow = entry => {
+        if (entry.groupRow) return entry.groupRow;
+        const { stock, grouped } = entry;
         const row = document.createElement("tr");
         if (grouped) row.classList.add("stock-industry-member");
 
@@ -9715,7 +9864,7 @@ function renderStockTable() {
                 cell.textContent = formatStockCell(column, stock[column.key]);
 
                 if (stock[column.key] !== null && stock[column.key] !== undefined) {
-                    cell.title = new Intl.NumberFormat("fa-IR", {
+                    cell.title = getDashboardNumberFormatter({
                         maximumFractionDigits: 2
                     }).format(stock[column.key]);
                 }
@@ -9727,7 +9876,7 @@ function renderStockTable() {
                 cell.className = "stocks-market-value";
 
                 if (Number.isFinite(Number(stock[column.key]))) {
-                    cell.title = `${new Intl.NumberFormat("fa-IR").format(stock[column.key])} ریال`;
+                    cell.title = `${getDashboardNumberFormatter().format(stock[column.key])} ریال`;
                 }
             } else if ([
                 "trade_value",
@@ -9748,10 +9897,10 @@ function renderStockTable() {
                         );
                         const dollarRate = getStockDollarRate();
                         cell.title = Number.isFinite(dollarValue) && dollarRate
-                            ? `${new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 }).format(dollarValue)} دلار · نرخ ${new Intl.NumberFormat("fa-IR").format(dollarRate)} تومان`
+                            ? `${getDashboardNumberFormatter({ maximumFractionDigits: 0 }).format(dollarValue)} دلار · نرخ ${getDashboardNumberFormatter().format(dollarRate)} تومان`
                             : "نرخ دلار آمریکا در دسترس نیست";
                     } else {
-                        cell.title = `${new Intl.NumberFormat("fa-IR").format(stock[column.key])} ریال`;
+                        cell.title = `${getDashboardNumberFormatter().format(stock[column.key])} ریال`;
                     }
                 }
             }
@@ -9803,7 +9952,7 @@ function renderStockTable() {
                 priceStack.append(priceValue, percent);
                 cell.replaceChildren(priceStack);
                 if (stock[column.key] !== null && stock[column.key] !== undefined) {
-                    cell.title = `${new Intl.NumberFormat("fa-IR").format(stock[column.key])} ریال · ${formatStockChangePercent(percentValue)}`;
+                    cell.title = `${getDashboardNumberFormatter().format(stock[column.key])} ریال · ${formatStockChangePercent(percentValue)}`;
                 }
             }
 
@@ -9860,7 +10009,7 @@ function renderStockTable() {
             row.appendChild(cell);
         });
 
-        rowsFragment.appendChild(row);
+        return row;
     };
 
     if (stockGroupByIndustry) {
@@ -9887,18 +10036,20 @@ function renderStockTable() {
 
             const groupCount = document.createElement("span");
             groupCount.className = "stock-industry-group-count";
-            groupCount.textContent = `${new Intl.NumberFormat("fa-IR").format(stocks.length)} نماد`;
+            groupCount.textContent = `${getDashboardNumberFormatter().format(stocks.length)} نماد`;
 
             groupCell.append(groupName, groupCount);
             groupRow.appendChild(groupCell);
-            rowsFragment.appendChild(groupRow);
+            entries.push({ groupRow });
             stocks.forEach(stock => appendStockRow(stock, true));
         });
     } else {
-        displayRows.forEach(appendStockRow);
+        displayRows.forEach(stock => appendStockRow(stock));
     }
 
-    tableBody.replaceChildren(rowsFragment);
+    renderWindowedTableBody(tableWrapper, table, entries, createRow, {
+        columns: visibleColumns.length, rowHeight: 64
+    });
     syncFrozenPanes();
 }
 
@@ -9975,7 +10126,7 @@ function sortAllStockTable(columnKey) {
 function updateAllStockCount(visibleCount) {
     const count = document.getElementById("all-stocks-count");
     if (!count) return;
-    const formatter = new Intl.NumberFormat("fa-IR");
+    const formatter = getDashboardNumberFormatter();
     count.textContent = visibleCount === allStockRows.length
         ? `${formatter.format(allStockRows.length)} نماد`
         : `${formatter.format(visibleCount)} از ${formatter.format(allStockRows.length)} نماد`;
@@ -10051,8 +10202,11 @@ function renderAllStockTable() {
     });
     table.querySelector("thead").replaceChildren(headRow);
 
-    const fragment = document.createDocumentFragment();
-    const appendRow = (stock, grouped = false) => {
+    const entries = [];
+    const appendRow = (stock, grouped = false) => entries.push({ stock, grouped });
+    const createRow = entry => {
+        if (entry.groupRow) return entry.groupRow;
+        const { stock, grouped } = entry;
         const row = document.createElement("tr");
         if (grouped) row.classList.add("stock-industry-member");
         visibleColumns.forEach(column => {
@@ -10061,7 +10215,7 @@ function renderAllStockTable() {
                 allowDelete: false
             }));
         });
-        fragment.appendChild(row);
+        return row;
     };
     if (!visibleColumns.length || !displayRows.length) {
         const row = document.createElement("tr");
@@ -10072,7 +10226,7 @@ function renderAllStockTable() {
             ? "نمادی مطابق فیلتر انتخاب‌شده پیدا نشد."
             : "هیچ ستونی برای نمایش انتخاب نشده است.";
         row.appendChild(cell);
-        fragment.appendChild(row);
+        entries.push({ groupRow: row });
     } else if (allStockGroupByIndustry) {
         const groups = new Map();
         displayRows.forEach(stock => {
@@ -10090,16 +10244,18 @@ function renderAllStockTable() {
             groupName.textContent = industry;
             const groupCount = document.createElement("span");
             groupCount.className = "stock-industry-group-count";
-            groupCount.textContent = `${new Intl.NumberFormat("fa-IR").format(stocks.length)} نماد`;
+            groupCount.textContent = `${getDashboardNumberFormatter().format(stocks.length)} نماد`;
             groupCell.append(groupName, groupCount);
             groupRow.appendChild(groupCell);
-            fragment.appendChild(groupRow);
+            entries.push({ groupRow });
             stocks.forEach(stock => appendRow(stock, true));
         });
     } else {
         displayRows.forEach(stock => appendRow(stock));
     }
-    table.querySelector("tbody").replaceChildren(fragment);
+    renderWindowedTableBody(wrapper, table, entries, createRow, {
+        columns: visibleColumns.length, rowHeight: 64
+    });
     initializeStockTableDragScroll(wrapper);
     initializeFrozenStockTable(wrapper, table);
 }
@@ -10146,7 +10302,7 @@ function renderAllStockIndustryOptions() {
         name.textContent = label;
         const badge = document.createElement("span");
         badge.className = "stock-industry-suggestion-count";
-        badge.textContent = `${new Intl.NumberFormat("fa-IR").format(count)} نماد`;
+        badge.textContent = `${getDashboardNumberFormatter().format(count)} نماد`;
         button.append(name, badge);
         button.addEventListener("click", () => selectAllStockIndustry(industry));
         fragment.appendChild(button);
@@ -10231,7 +10387,7 @@ function createStockWatchlistCell(stock, column, options = {}) {
             useDollar
         );
         if (stock[column.key] !== null && stock[column.key] !== undefined) {
-            cell.title = new Intl.NumberFormat("fa-IR", {
+            cell.title = getDashboardNumberFormatter({
                 maximumFractionDigits: 2
             }).format(stock[column.key]);
         }
@@ -10246,7 +10402,7 @@ function createStockWatchlistCell(stock, column, options = {}) {
     if (column.key === "market_value") {
         cell.classList.add("stocks-market-value");
         if (Number.isFinite(Number(stock[column.key]))) {
-            cell.title = `${new Intl.NumberFormat("fa-IR").format(stock[column.key])} ریال`;
+            cell.title = `${getDashboardNumberFormatter().format(stock[column.key])} ریال`;
         }
     } else if ([
         "trade_value",
@@ -10264,10 +10420,10 @@ function createStockWatchlistCell(stock, column, options = {}) {
             const dollarValue = convertStockTradeValueToDollar(stock[column.key]);
             const dollarRate = getStockDollarRate();
             cell.title = Number.isFinite(dollarValue) && dollarRate
-                ? `${new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 }).format(dollarValue)} دلار · نرخ ${new Intl.NumberFormat("fa-IR").format(dollarRate)} تومان`
+                ? `${getDashboardNumberFormatter({ maximumFractionDigits: 0 }).format(dollarValue)} دلار · نرخ ${getDashboardNumberFormatter().format(dollarRate)} تومان`
                 : "نرخ دلار آمریکا در دسترس نیست";
         } else {
-            cell.title = `${new Intl.NumberFormat("fa-IR").format(stock[column.key])} ریال`;
+            cell.title = `${getDashboardNumberFormatter().format(stock[column.key])} ریال`;
         }
     }
 
@@ -10398,7 +10554,7 @@ function renderStockWatchlistTable() {
     const displayRows = getSortedStockWatchlistRows(filteredRows);
     const count = document.getElementById("watchlist-count");
     if (count) {
-        const formatter = new Intl.NumberFormat("fa-IR");
+        const formatter = getDashboardNumberFormatter();
         count.textContent = filteredRows.length === stockWatchlistRows.length
             ? `${formatter.format(stockWatchlistRows.length)} نماد`
             : `${formatter.format(filteredRows.length)} از ${formatter.format(stockWatchlistRows.length)} نماد`;
@@ -10505,7 +10661,7 @@ function renderStockWatchlistTable() {
                 groupName.textContent = industry;
                 const groupCount = document.createElement("span");
                 groupCount.className = "stock-industry-group-count";
-                groupCount.textContent = `${new Intl.NumberFormat("fa-IR").format(stocks.length)} نماد`;
+                groupCount.textContent = `${getDashboardNumberFormatter().format(stocks.length)} نماد`;
 
                 groupCell.append(groupName, groupCount);
                 groupRow.appendChild(groupCell);
@@ -10573,7 +10729,7 @@ function renderStockIndustryOptions() {
 
         const badge = document.createElement("span");
         badge.className = "stock-industry-suggestion-count";
-        badge.textContent = `${new Intl.NumberFormat("fa-IR").format(count)} نماد`;
+        badge.textContent = `${getDashboardNumberFormatter().format(count)} نماد`;
 
         button.append(name, badge);
         button.addEventListener("click", () => selectStockIndustry(industry));
@@ -10833,7 +10989,7 @@ function updateAllStockStatus(payload) {
     const details = [];
     if (payload?.warning) details.push(payload.warning);
     if (priceHistory?.running || strategyHistory?.running) {
-        const formatter = new Intl.NumberFormat("fa-IR");
+        const formatter = getDashboardNumberFormatter();
         const progress = [];
         if (priceHistory?.running) {
             progress.push(`تاریخچه قیمت ${formatter.format(priceHistory.completed || 0)} از ${formatter.format(priceHistory.total || 0)} نماد`);
@@ -11664,7 +11820,10 @@ function initializeStockStrategyControls() {
     updateStockStrategySourceControls();
     document.getElementById("strategy-run-button")?.addEventListener(
         "click",
-        () => requestStockStrategy({ showLoading: true })
+        () => {
+            stockStrategyStarted = true;
+            requestStockStrategy({ showLoading: true });
+        }
     );
     document.getElementById("strategy-export-button")?.addEventListener(
         "click",
@@ -11728,7 +11887,7 @@ function initializeStockStrategyControls() {
                 if (event.key !== "Enter") return;
                 event.preventDefault();
                 saveStockStrategyRules();
-                requestStockStrategy({ showLoading: true });
+                document.getElementById("strategy-run-button")?.click();
             });
         });
     updateStockStrategyExportButton();
@@ -11800,7 +11959,8 @@ async function loadStrategyQueueFilter(queueSide, event) {
             count: String(requestedCount),
             source: stockStrategySource,
             use_previous_day: previousDayToggle?.checked ? "1" : "0",
-            live: previousDayToggle?.checked ? "0" : "1"
+            use_saved_data: stockStrategyUseSavedData ? "1" : "0",
+            live: previousDayToggle?.checked || stockStrategyUseSavedData ? "0" : "1"
         });
         const response = await fetch(`${endpoint}?${params}`, {
             cache: "no-store"
@@ -11822,11 +11982,13 @@ async function loadStrategyQueueFilter(queueSide, event) {
                 </tr>`).join("")
             : `<tr><td colspan="5" class="expectations-no-result">در آخرین داده نمادی با ${queueLabel} پیدا نشد.</td></tr>`;
 
-        const formatter = new Intl.NumberFormat("fa-IR");
+        const formatter = getDashboardNumberFormatter();
         const sourceLabel = payload.source === "all" ? "تمام سهام‌ها" : "سهام برتر";
         const dataModeLabel = payload.data_mode === "previous_day"
             ? "دیتای روز قبل"
-            : (payload.data_source === "live" ? "داده زنده" : "آخرین دیتاست");
+            : payload.data_mode === "latest_saved"
+                ? "آخرین دیتای ذخیره‌شده"
+                : (payload.data_source === "live" ? "داده زنده" : "آخرین دیتاست");
         const liveFetchedAt = payload.live_fetched_at
             ? new Intl.DateTimeFormat("fa-IR", {
                 dateStyle: "short",
@@ -11961,7 +12123,7 @@ function renderStockStrategyTable(payload) {
     updateStockStrategyExportButton();
     const rows = Array.isArray(payload?.stocks) ? payload.stocks : [];
     const strategyRules = payload?.rules || {};
-    const formatter = new Intl.NumberFormat("fa-IR");
+    const formatter = getDashboardNumberFormatter();
     const savedDataStatus = getStockSavedDataStatus(payload);
     const sourceDate = document.getElementById("strategy-source-date");
     if (sourceDate) {
@@ -12386,8 +12548,11 @@ function renderStockStrategyTable(payload) {
         return;
     }
 
-    const fragment = document.createDocumentFragment();
-    const appendStrategyRow = (stock, grouped = false) => {
+    const entries = [];
+    const appendStrategyRow = (stock, grouped = false) => entries.push({ stock, grouped });
+    const createRow = entry => {
+        if (entry.groupRow) return entry.groupRow;
+        const { stock, grouped } = entry;
         const row = document.createElement("tr");
         if (grouped) row.classList.add("stock-industry-member");
         columns.forEach(column => {
@@ -12457,7 +12622,7 @@ function renderStockStrategyTable(payload) {
             attachStockHistoryChartButton(cell, stock, column);
             row.appendChild(cell);
         });
-        fragment.appendChild(row);
+        return row;
     };
     if (stockStrategyGroupByIndustry) {
         const groups = new Map();
@@ -12479,13 +12644,15 @@ function renderStockStrategyTable(payload) {
             groupCount.textContent = `${formatter.format(stocks.length)} نماد`;
             groupCell.append(groupName, groupCount);
             groupRow.appendChild(groupCell);
-            fragment.appendChild(groupRow);
+            entries.push({ groupRow });
             stocks.forEach(stock => appendStrategyRow(stock, true));
         });
     } else {
         displayRows.forEach(stock => appendStrategyRow(stock));
     }
-    table.querySelector("tbody").replaceChildren(fragment);
+    renderWindowedTableBody(wrapper, table, entries, createRow, {
+        columns: columns.length, rowHeight: 64
+    });
     empty.hidden = true;
     wrapper.hidden = false;
     initializeStockTableDragScroll(wrapper);
@@ -12562,6 +12729,7 @@ async function exportStockStrategyExcel() {
 }
 
 async function requestStockStrategy({ showLoading = false } = {}) {
+    if (!stockStrategyStarted) return;
     if (stockStrategyLoading) {
         stockStrategyReloadPending = true;
         return;
@@ -12624,11 +12792,6 @@ async function requestStockStrategy({ showLoading = false } = {}) {
     }
 }
 
-function loadStockStrategy() {
-    if (stockStrategyLoaded) return;
-    requestStockStrategy({ showLoading: true });
-}
-
 function startStockStrategyAutoRefresh() {
     window.clearInterval(stockStrategyAutoRefreshTimer);
     stockStrategyAutoRefreshTimer = window.setInterval(() => {
@@ -12642,6 +12805,7 @@ document.addEventListener(
 
         initializeStockStrategyControls();
         initializeCoveredCallControls();
+        initializeMonthlyReportControls();
         initializeAppTabs();
         document.getElementById("refresh-watch-market")?.addEventListener(
             "click",

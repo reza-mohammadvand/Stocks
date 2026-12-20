@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='covered-call-cost-override-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='monthly-headers-stable-v2') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -78,6 +78,14 @@
                 aria-selected="false"
             >آپشن</button>
             <button
+                id="monthly-reports-tab-button"
+                class="app-tab-button"
+                type="button"
+                data-app-tab="monthly-reports-tab"
+                aria-controls="monthly-reports-tab"
+                aria-selected="false"
+            >گزارش ماهیانه</button>
+            <button
                 id="commodities-tab-button"
                 class="app-tab-button"
                 type="button"
@@ -116,6 +124,7 @@
                 data-option-strategy-src="{{ url_for('static', filename='OptionStrategy-v2.png') }}"
                 data-commodities-src="{{ url_for('static', filename='Commodities-v2.png') }}"
                 data-options-src="{{ url_for('static', filename='Options.png') }}"
+                data-monthly-reports-src="{{ url_for('static', filename='MonthlyReports-v1.png') }}"
                 data-markets-src="{{ url_for('static', filename='watch.png') }}"
                 alt="تصویر تحلیلی بازار سهام"
             >
@@ -127,6 +136,60 @@
                 aria-hidden="true"
             >
         </section>
+
+        <div id="monthly-reports-tab" class="tab-content">
+            <section class="stocks-panel monthly-reports-panel" aria-labelledby="monthly-reports-title">
+                <div class="stocks-filter-bar monthly-reports-toolbar">
+                    <h2 id="monthly-reports-title">گزارش ماهیانه</h2>
+                    <label class="stock-search-box" for="monthly-reports-search">
+                        <span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.25 4.25"></path></svg></span>
+                        <input id="monthly-reports-search" type="search" placeholder="جست‌وجوی نماد..." aria-label="جست‌وجوی نماد" autocomplete="off">
+                    </label>
+                    <label class="monthly-reports-toggle" for="monthly-reports-current-month">
+                        <input id="monthly-reports-current-month" type="checkbox">
+                        گزارش‌های تازه
+                    </label>
+                    <label class="monthly-reports-toggle" for="monthly-reports-select-all">
+                        <input id="monthly-reports-select-all" type="checkbox">
+                        انتخاب همه نمادها
+                    </label>
+                    <button id="monthly-reports-issues-button" class="monthly-reports-secondary" type="button">داده‌های ناقص <span id="monthly-reports-issues-count">۰</span></button>
+                    <span id="monthly-reports-updated" class="monthly-reports-updated">آخرین بروزرسانی: —</span>
+                    <div class="monthly-reports-refresh-controls">
+                        <label class="monthly-reports-days" for="monthly-reports-days">
+                            بازه بررسی (روز)
+                            <input id="monthly-reports-days" type="number" min="0" max="3650" step="1" value="0" inputmode="numeric" title="صفر: آخرین گزارش‌ها؛ عدد مثبت: گزارش‌های منتشرشده در روزهای گذشته">
+                        </label>
+                        <button id="monthly-reports-refresh" class="action-button monthly-reports-refresh" type="button">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 17.9 17"/></svg>
+                            بروزرسانی
+                        </button>
+                    </div>
+                </div>
+                <div id="monthly-reports-status" class="monthly-reports-status" role="status" aria-live="polite"></div>
+                <div id="monthly-reports-table-wrap" class="stocks-table-wrap" role="region" aria-label="گزارش‌های ماهیانه" tabindex="0">
+                    <table id="monthly-reports-table" class="stocks-table monthly-reports-table">
+                        <colgroup><col style="width:6%"><col style="width:12%"><col style="width:8%"><col style="width:9%"><col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:9%"><col style="width:8%"><col style="width:7%"></colgroup>
+                        <thead><tr>
+                            <th class="stocks-pinned-symbol" data-monthly-sort="symbol" scope="col" aria-sort="none"><button type="button">نماد <span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="company" scope="col" aria-sort="none"><button type="button">نام شرکت <span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="report_period" scope="col" aria-sort="none"><button type="button">آخرین گزارش <span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="updated_at" scope="col" aria-sort="none"><button type="button">آخرین بروزرسانی <span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="fiscal_year" scope="col" aria-sort="none"><button type="button">سال مالی <span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="market_value" scope="col" aria-sort="descending"><button type="button" class="monthly-header-with-unit">ارزش بازار <small class="monthly-header-unit">(همت)</small><span class="monthly-sort-indicator">↓</span></button></th>
+                            <th data-monthly-sort="cumulative_growth" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">رشد تجمعی فروش <small class="monthly-header-unit">(درصد)</small><span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="monthly_growth" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">رشد ماهیانه فروش <small class="monthly-header-unit">(درصد)</small><span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="annual_expected_sales" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">فروش سالیانه انتظاری <small class="monthly-header-unit">(همت)</small><span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="expected_net_margin" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">حاشیه سود انتظاری <small class="monthly-header-unit">(درصد)</small><span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="expected_net_profit" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">سود خالص <small class="monthly-header-unit">(همت)</small><span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="expected_pe" scope="col" aria-sort="none"><button type="button"><bdi>P/E</bdi> انتظاری <span class="monthly-sort-indicator">↕</span></button></th>
+                        </tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div id="monthly-reports-empty" class="expectations-state" hidden>نمادی یافت نشد.</div>
+            </section>
+        </div>
 
         <div id="options-tab" class="tab-content">
             <section class="expectations-panel" aria-label="انتظارات بازار">
@@ -1124,6 +1187,10 @@
                             <span>حداقل درصد سود</span>
                             <input id="covered-call-min-profit" type="number" step="any" inputmode="decimal">
                         </label>
+                        <label class="field-with-label">
+                            <span>حداقل بازدهی مؤثر (٪)</span>
+                            <input id="covered-call-min-effective-return" type="number" step="any" inputmode="decimal" title="حداقل بازدهی مؤثر سالانه به درصد">
+                        </label>
                     </div>
                     <button id="show-covered-call-burning" class="button-secondary" type="button" disabled>سوختن اختیار</button>
                     <button id="register-option-strategy" class="button-secondary" type="button">ثبت استراتژی</button>
@@ -1151,9 +1218,6 @@
                                 <th scope="col"><button type="button" data-covered-call-sort="costPercent"
                                     title="قیمت سرخط خرید اختیار ÷ آخرین قیمت دارایی پایه × ۱۰۰"
                                     >درصد کاهش بهای تمام‌شده <span aria-hidden="true">↕</span></button></th>
-                                <th scope="col"><button type="button" data-covered-call-sort="profitLimitPercent"
-                                    title="(قیمت اعمال ÷ آخرین قیمت دارایی پایه − ۱) × ۱۰۰"
-                                    >درصد محدودیت سود <span aria-hidden="true">↕</span></button></th>
                                 <th scope="col"><button type="button" data-covered-call-sort="breakEven"
                                     title="آخرین قیمت دارایی پایه − قیمت سرخط خرید اختیار"
                                     >نقطهٔ سربه‌سر <span aria-hidden="true">↕</span><small>(ریال)</small></button></th>
@@ -1265,6 +1329,14 @@
             </section>
         </div>
     </main>
+
+    <dialog id="monthly-reports-issues-dialog" class="commodity-symbols-dialog monthly-reports-issues-dialog" aria-labelledby="monthly-reports-issues-title">
+        <header class="commodity-symbols-dialog-header">
+            <h3 id="monthly-reports-issues-title">داده‌های ناقص و خطاهای دریافت</h3>
+            <form method="dialog"><button class="expectations-modal-close" type="submit" aria-label="بستن" autofocus>×</button></form>
+        </header>
+        <div id="monthly-reports-issues-list"></div>
+    </dialog>
 
     <dialog id="commodity-symbols-dialog" class="commodity-symbols-dialog" aria-labelledby="commodity-symbols-title">
         <header class="commodity-symbols-dialog-header">
@@ -1716,9 +1788,9 @@
                 <table id="my-option-strategies-table" class="expectations-table expectations-summary-table">
                     <thead><tr>
                         <th>نماد اختیار</th><th>قیمت سر به سر <small>(ریال)</small></th>
-                        <th>قیمت فعلی دارایی پایه <small>(ریال)</small></th><th>درصد سود و زیان</th>
+                        <th>قیمت فعلی دارایی پایه <small>(ریال)</small></th><th>قیمت اعمال <small>(ریال)</small></th><th>درصد سود و زیان</th>
                         <th>سود و زیان دارایی پایه <small>(ریال)</small></th><th>سود و زیان اختیار <small>(ریال)</small></th>
-                        <th>کاهش بهای تمام‌شده</th><th>سود ثابت استراتژی</th><th>تاریخ سررسید</th><th>حذف</th>
+                        <th>کاهش بهای تمام‌شده</th><th>سود ثابت استراتژی</th><th>تاریخ سررسید</th><th>عملیات</th>
                     </tr></thead><tbody></tbody>
                 </table>
             </div>
@@ -1794,6 +1866,7 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='covered-call-cost-override-v1') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='strategy-manual-start-v1') }}"></script>
+    <script src="{{ url_for('static', filename='monthly-reports.js', v='monthly-reports-date-v12') }}"></script>
 </body>
 </html>

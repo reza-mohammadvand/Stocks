@@ -11,4 +11,6 @@ Thumbs.db
 .DS_Store
 data/*.db-shm
 data/*.db-wal
+data/stocks_two_year_history.db
+data/monthly_reports.db
 data/rahavard_live_quotes.json

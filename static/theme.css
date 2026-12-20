@@ -1740,6 +1740,18 @@
     direction: rtl;
 }
 
+.dashboard-shell .stocks-table tbody tr.table-window-row > td {
+    height: var(--table-window-row-height);
+    box-sizing: border-box;
+}
+
+.dashboard-shell .stocks-table tbody tr.table-window-spacer > td {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
 .dashboard-shell .stocks-table thead {
     position: static;
 }
@@ -2468,6 +2480,21 @@
     border: 1px solid rgba(255, 122, 114, 0.4);
     color: var(--negative);
     background: transparent;
+}
+
+.dashboard-shell .saved-option-strategy-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.dashboard-shell .edit-option-strategy {
+    min-height: 28px;
+    padding: 2px 8px;
+    margin: 0;
+    font-size: 12px;
+    white-space: nowrap;
 }
 
 .dashboard-shell .covered-call-filters {
@@ -4759,3 +4786,185 @@
         height: 30px;
     }
 }
+.dashboard-shell .monthly-reports-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+}
+.dashboard-shell .monthly-reports-toolbar h2 {
+    margin: 0;
+    font-size: 17px;
+    color: #d7e8f1;
+}
+.dashboard-shell .monthly-reports-toolbar .stock-search-box {
+    flex: 0 1 240px;
+    min-width: 180px;
+}
+.dashboard-shell .monthly-reports-updated {
+    color: #8cabbf;
+    font-size: 12px;
+}
+.dashboard-shell .monthly-reports-refresh {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 8px 18px;
+    margin-inline-start: 0;
+    border: 1px solid #159fd6;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #074d72, #03223c);
+    color: #dff8ff;
+    cursor: pointer;
+    font: inherit;
+}
+.dashboard-shell .monthly-reports-refresh svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.dashboard-shell .monthly-reports-refresh:disabled { opacity: .6; cursor: wait; }
+.dashboard-shell .monthly-reports-status { color: #89b5ca; font-size: 12px; margin: 12px 0; }
+.dashboard-shell .monthly-reports-status:empty { display: none; }
+.dashboard-shell .monthly-reports-status.has-error { color: #ffbf69; }
+.dashboard-shell .monthly-reports-table { min-width: 0; width: 100%; table-layout: fixed; }
+.dashboard-shell .monthly-reports-table th,
+.dashboard-shell .monthly-reports-table td {
+    min-width: 0;
+    padding-inline: 4px;
+}
+.dashboard-shell .monthly-reports-table th,
+.dashboard-shell .monthly-reports-table th:hover {
+    padding-block: 6px;
+    font-size: clamp(10px, 0.8vw, 11px);
+    color: #a9c9da;
+    background: rgba(0, 18, 35, 0.97);
+    box-shadow: 0 1px 0 rgba(40, 192, 235, 0.22);
+    transition: none;
+}
+.dashboard-shell .monthly-reports-table th.stocks-pinned-symbol,
+.dashboard-shell .monthly-reports-table th.stocks-pinned-symbol:hover {
+    background: rgba(0, 18, 35, 0.995);
+    box-shadow: -9px 0 18px rgba(0, 8, 18, 0.28);
+}
+.dashboard-shell .monthly-reports-table th button,
+.dashboard-shell .monthly-reports-table th button:hover:not(:disabled),
+.dashboard-shell .monthly-reports-table th button:active {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+    border-radius: 0;
+    color: inherit !important;
+    font: inherit;
+    cursor: pointer;
+    width: 100%;
+    padding: 0;
+    min-height: 32px;
+    line-height: 16px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    transition: none;
+}
+.dashboard-shell .monthly-reports-table .monthly-header-with-unit,
+.dashboard-shell .monthly-reports-table .monthly-header-with-unit:hover:not(:disabled),
+.dashboard-shell .monthly-reports-table .monthly-header-with-unit:active {
+    position: relative;
+    padding-inline: 0 10px;
+}
+.dashboard-shell .monthly-header-unit {
+    display: block;
+    font-size: 10px;
+    line-height: 12px;
+    font-weight: 400;
+    color: var(--copy-muted);
+    white-space: nowrap;
+}
+.dashboard-shell .monthly-header-with-unit .monthly-sort-indicator {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    margin: 0;
+}
+.dashboard-shell .monthly-sort-indicator { display: inline-block; margin-inline-start: 5px; color: #26c9f3; }
+.dashboard-shell .monthly-reports-table .stocks-pinned-symbol { width: auto; min-width: 0; max-width: none; }
+.dashboard-shell .monthly-reports-table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    font-size: clamp(10px, 0.85vw, 12px);
+}
+.dashboard-shell .monthly-reports-table .monthly-report-symbol {
+    max-width: 100%;
+    gap: 4px;
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: inherit;
+}
+.dashboard-shell .monthly-reports-refresh-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-inline-start: auto;
+}
+.dashboard-shell .monthly-reports-days,
+.dashboard-shell .monthly-reports-toggle,
+.dashboard-shell .monthly-report-symbol {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    white-space: nowrap;
+    color: #b7cfdd;
+    font-size: 12px;
+}
+.dashboard-shell .monthly-reports-toggle,
+.dashboard-shell .monthly-report-symbol { cursor: pointer; }
+.dashboard-shell .monthly-reports-days input {
+    width: 68px;
+    min-width: 68px;
+    height: 42px;
+    box-sizing: border-box;
+    padding: 6px;
+    border: 1px solid #155c7c;
+    border-radius: 9px;
+    background: #00192c;
+    color: #d7efff;
+    font: inherit;
+    text-align: center;
+}
+.dashboard-shell .monthly-reports-toggle input,
+.dashboard-shell .monthly-report-symbol input {
+    appearance: auto;
+    width: 16px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0;
+    margin: 0;
+    accent-color: #16c9f3;
+}
+.dashboard-shell .monthly-report-symbol { justify-content: center; font-weight: 700; }
+.dashboard-shell .monthly-reports-secondary {
+    min-height: 42px;
+    padding: 8px 12px;
+    border: 1px solid #155c7c;
+    border-radius: 9px;
+    background: #032239;
+    color: #b7cfdd;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.dashboard-shell #monthly-reports-issues-count { color: #ffbf69; margin-inline-start: 6px; }
+.dashboard-shell .monthly-reports-issues-dialog { width: min(680px, calc(100vw - 48px)); max-height: 75vh; overflow-y: auto; }
+.dashboard-shell .monthly-reports-issues-dialog p { color: #a9cadb; }
+.dashboard-shell .monthly-report-issue { padding: 14px; margin-block: 12px; background: #042039; border: 1px solid #155c7c; border-radius: 12px; }
+.dashboard-shell .monthly-report-issue h4 { margin: 0 0 10px; color: #e0f6ff; }
+.dashboard-shell .monthly-report-issue ul { margin: 0; padding-inline-start: 20px; color: #c1d9e8; font-size: 13px; line-height: 2; }

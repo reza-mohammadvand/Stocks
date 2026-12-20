@@ -22,10 +22,14 @@ from flask import Response
 import json
 from flask_cors import CORS
 from flask import render_template
+from monthly_reports import MonthlyReportsService
 
 
 app = Flask(__name__)
 CORS(app)
+monthly_reports_service = MonthlyReportsService(
+    os.path.join(app.root_path, "data", "monthly_reports.db")
+)
 
 # =========================================================
 # TRADE VALUE SNAPSHOT
@@ -2462,38 +2466,60 @@ def refresh_stock_price_history(instruments):
             )
 
 
-def start_stock_price_history_backfill(rows):
-    """Start the missing 500-session backfill without delaying page responses."""
-    pending = pending_stock_price_history_rows(rows)
-    if not pending:
-        with stock_price_history_lock:
-            if not stock_price_history_state["running"]:
-                stock_price_history_state.update({
-                    "total": len(rows or []),
-                    "completed": len(rows or []),
-                    "errors": 0,
-                    "error": None,
-                })
-        return False
-    with stock_price_history_lock:
-        if stock_price_history_state["running"]:
+_stock_history_backfill_checks = {}
+
+
+def schedule_stock_history_backfill(rows, lock, state, pending_reader, refresher, name):
+    """Scan history coverage off the request thread, at most once per five minutes."""
+    with lock:
+        if state["running"]:
             return False
-        stock_price_history_state.update({
+        signature = tuple(sorted(
+            (normalize_symbol(row.get("symbol")), str(row.get("ins_code") or ""))
+            for row in rows or [] if isinstance(row, dict)
+        ))
+        previous = _stock_history_backfill_checks.get(name)
+        if previous and previous[0] == signature and time.monotonic() - previous[1] < 300:
+            return False
+        _stock_history_backfill_checks[name] = (signature, time.monotonic())
+        state.update({
             "running": True,
             "started_at": datetime.now(IRAN_TIMEZONE).isoformat(),
-            "total": len(pending),
+            "total": 0,
             "completed": 0,
             "stored_points": 0,
             "errors": 0,
             "error": None,
         })
-    threading.Thread(
-        target=refresh_stock_price_history,
-        args=(pending,),
-        name="stock-price-history-backfill",
-        daemon=True,
-    ).start()
+
+    def run():
+        try:
+            pending = pending_reader(rows)
+            with lock:
+                state["total"] = len(pending) if pending else len(rows or [])
+                state["completed"] = 0 if pending else len(rows or [])
+            if pending:
+                refresher(pending)
+        except Exception:
+            app.logger.exception("History coverage scan failed: %s", name)
+            with lock:
+                _stock_history_backfill_checks.pop(name, None)
+                state["errors"] = 1
+                state["error"] = "بررسی تاریخچه ناموفق بود."
+        finally:
+            with lock:
+                state["running"] = False
+
+    threading.Thread(target=run, name=name, daemon=True).start()
     return True
+
+
+def start_stock_price_history_backfill(rows):
+    return schedule_stock_history_backfill(
+        rows, stock_price_history_lock, stock_price_history_state,
+        pending_stock_price_history_rows, refresh_stock_price_history,
+        "stock-price-history-backfill",
+    )
 
 
 def save_daily_stock_price_points(rows, captured_at=None):
@@ -3095,36 +3121,11 @@ def refresh_stock_strategy_history(instruments):
 
 
 def start_stock_strategy_history_backfill(rows):
-    pending = pending_stock_strategy_history_rows(rows)
-    if not pending:
-        with stock_strategy_history_lock:
-            if not stock_strategy_history_state["running"]:
-                stock_strategy_history_state.update({
-                    "total": len(rows or []),
-                    "completed": len(rows or []),
-                    "errors": 0,
-                    "error": None,
-                })
-        return False
-    with stock_strategy_history_lock:
-        if stock_strategy_history_state["running"]:
-            return False
-        stock_strategy_history_state.update({
-            "running": True,
-            "started_at": datetime.now(IRAN_TIMEZONE).isoformat(),
-            "total": len(pending),
-            "completed": 0,
-            "stored_points": 0,
-            "errors": 0,
-            "error": None,
-        })
-    threading.Thread(
-        target=refresh_stock_strategy_history,
-        args=(pending,),
-        name="stock-strategy-history-backfill",
-        daemon=True,
-    ).start()
-    return True
+    return schedule_stock_history_backfill(
+        rows, stock_strategy_history_lock, stock_strategy_history_state,
+        pending_stock_strategy_history_rows, refresh_stock_strategy_history,
+        "stock-strategy-history-backfill",
+    )
 
 
 def save_daily_stock_strategy_points(rows, captured_at=None):
@@ -4943,7 +4944,7 @@ def build_stock_industry_growth_comparisons(rows, history, requested_days):
     return comparisons, coverage, price_series
 
 
-def read_stock_strategy_history(source="featured", symbols=None):
+def read_stock_strategy_history(source="featured", symbols=None, snapshots_only=False):
     source = "all" if source == "all" else "featured"
     requested_symbols = (
         {normalize_symbol(symbol) for symbol in symbols if normalize_symbol(symbol)}
@@ -4984,6 +4985,11 @@ def read_stock_strategy_history(source="featured", symbols=None):
         data = refresh_stock_snapshot_derived_fields(data)
         data["trade_date"] = record["trade_date"]
         history.setdefault(normalized_symbol, []).append(data)
+
+    # Queue values must come from complete daily order-book snapshots. Price
+    # and indicator backfills do not contain historical order-book values.
+    if snapshots_only:
+        return history
 
     metric_history = read_stock_strategy_metric_history(symbols=symbols)
     for normalized_symbol, metric_points in metric_history.items():
@@ -6433,11 +6439,29 @@ def fetch_live_stock_buy_queue_rows(rows):
     }
 
 
+def stock_queue_saved_rows(rows, history):
+    """Use each symbol's newest complete archive without mixing in live fields."""
+    saved_rows = []
+    for row in rows:
+        snapshots = history.get(normalize_symbol(row.get("symbol")), [])
+        if not snapshots:
+            continue
+        latest = max(snapshots, key=lambda item: str(item.get("trade_date") or ""))
+        saved = dict(latest)
+        saved["market_date"] = latest["trade_date"]
+        saved["symbol"] = row["symbol"]
+        if not saved.get("ins_code"):
+            saved["ins_code"] = row.get("ins_code")
+        saved_rows.append(saved)
+    return saved_rows
+
+
 def get_stock_buy_queue_summary(
     limit=10,
     source="all",
     use_previous_day=False,
     live=False,
+    use_saved_data=False,
 ):
     source = "featured" if source == "featured" else "all"
     rows, metadata = (
@@ -6445,15 +6469,19 @@ def get_stock_buy_queue_summary(
         if source == "featured"
         else read_all_stock_database()
     )
+    history = read_stock_strategy_history(
+        source=source,
+        symbols=[row.get("symbol") for row in rows if row.get("symbol")],
+        snapshots_only=True,
+    )
+    if use_saved_data and not use_previous_day:
+        rows = stock_queue_saved_rows(rows, history)
     live_metadata = None
-    if live and not use_previous_day:
+    if live and not use_previous_day and not use_saved_data:
         rows, live_metadata = fetch_live_stock_buy_queue_rows(rows)
     result = build_stock_buy_queue_summary(
         rows,
-        read_stock_strategy_history(
-            source=source,
-            symbols=[row.get("symbol") for row in rows if row.get("symbol")],
-        ),
+        history,
         limit=limit,
         use_previous_day=use_previous_day,
     )
@@ -6465,8 +6493,10 @@ def get_stock_buy_queue_summary(
             else metadata.get("last_successful_update")
         ),
         "evaluated_count": len(rows),
-        "data_source": "live" if live_metadata else "database",
+        "data_source": "daily_snapshot" if use_saved_data or use_previous_day else "live" if live_metadata else "database",
     })
+    if use_saved_data and not use_previous_day:
+        result["data_mode"] = "latest_saved"
     if live_metadata:
         result.update({
             "live_fetched_at": live_metadata["fetched_at"],
@@ -6481,6 +6511,7 @@ def get_stock_sell_queue_summary(
     source="all",
     use_previous_day=False,
     live=False,
+    use_saved_data=False,
 ):
     source = "featured" if source == "featured" else "all"
     rows, metadata = (
@@ -6488,15 +6519,19 @@ def get_stock_sell_queue_summary(
         if source == "featured"
         else read_all_stock_database()
     )
+    history = read_stock_strategy_history(
+        source=source,
+        symbols=[row.get("symbol") for row in rows if row.get("symbol")],
+        snapshots_only=True,
+    )
+    if use_saved_data and not use_previous_day:
+        rows = stock_queue_saved_rows(rows, history)
     live_metadata = None
-    if live and not use_previous_day:
+    if live and not use_previous_day and not use_saved_data:
         rows, live_metadata = fetch_live_stock_buy_queue_rows(rows)
     result = build_stock_sell_queue_summary(
         rows,
-        read_stock_strategy_history(
-            source=source,
-            symbols=[row.get("symbol") for row in rows if row.get("symbol")],
-        ),
+        history,
         limit=limit,
         use_previous_day=use_previous_day,
     )
@@ -6508,8 +6543,10 @@ def get_stock_sell_queue_summary(
             else metadata.get("last_successful_update")
         ),
         "evaluated_count": len(rows),
-        "data_source": "live" if live_metadata else "database",
+        "data_source": "daily_snapshot" if use_saved_data or use_previous_day else "live" if live_metadata else "database",
     })
+    if use_saved_data and not use_previous_day:
+        result["data_mode"] = "latest_saved"
     if live_metadata:
         result.update({
             "live_fetched_at": live_metadata["fetched_at"],
@@ -12445,16 +12482,25 @@ def stock_note_item(note_id):
 
 
 @app.route("/saved-option-strategies", methods=["GET", "POST"])
-def saved_option_strategies_collection():
+@app.route("/saved-option-strategies/<int:strategy_id>", methods=["PUT"])
+def saved_option_strategies_collection(strategy_id=None):
     try:
         initialize_stock_database()
         with stock_database_connection() as connection:
-            if request.method == "POST":
+            existing = None
+            if strategy_id is not None:
+                existing = connection.execute(
+                    "SELECT * FROM saved_option_strategies WHERE id=?", (strategy_id,)
+                ).fetchone()
+                if existing is None:
+                    return jsonify({"error": "استراتژی پیدا نشد."}), 404
+            if request.method in ("POST", "PUT"):
                 body = request.get_json(silent=True)
                 if not isinstance(body, dict):
                     raise ValueError("اطلاعات استراتژی معتبر نیست.")
                 symbol = normalize_symbol(body.get("option_symbol"))
-                base = normalize_symbol(body.get("base_symbol"))
+                same_option = existing is not None and symbol == existing["option_symbol"]
+                base = existing["base_symbol"] if same_option else normalize_symbol(body.get("base_symbol"))
                 if not symbol or len(symbol) > 100 or not base or len(base) > 100:
                     raise ValueError("نماد اختیار خرید و دارایی پایه را انتخاب کنید.")
                 numbers = {}
@@ -12468,27 +12514,39 @@ def saved_option_strategies_collection():
                     if field.endswith("quantity") and not value.is_integer():
                         raise ValueError("تعدادها باید عدد صحیح باشند.")
                     numbers[field] = value
-                strike = stock_number(body.get("strike"))
-                expiry = str(body.get("expiry_date") or "").strip()
+                strike = existing["strike"] if same_option else stock_number(body.get("strike"))
+                expiry = existing["expiry_date"] if same_option else str(body.get("expiry_date") or "").strip()
                 if strike is None or not isfinite(strike) or strike <= 0 or strike > 1e15 or len(expiry) > 20:
                     raise ValueError("قیمت اعمال یا تاریخ سررسید معتبر نیست.")
-                ins_code = str(body.get("ins_code") or "")
-                if not ins_code.isdigit() or len(ins_code) > 25:
-                    raise ValueError("شناسهٔ اختیار خرید معتبر نیست.")
-                info = fetch_tsetmc_json(
-                    f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{ins_code}", attempts=1
-                ).get("instrumentInfo") or {}
-                contract_size = stock_number(info.get("contractSize"))
-                if normalize_symbol(info.get("lVal18AFC")) != symbol or not contract_size or not isfinite(contract_size) or not contract_size.is_integer() or contract_size <= 0:
-                    raise ValueError("اندازهٔ قرارداد اختیار از TSETMC دریافت نشد؛ دوباره تلاش کنید.")
+                if same_option:
+                    contract_size = existing["contract_size"]
+                else:
+                    ins_code = str(body.get("ins_code") or "")
+                    if not ins_code.isdigit() or len(ins_code) > 25:
+                        raise ValueError("شناسهٔ اختیار خرید معتبر نیست.")
+                    info = fetch_tsetmc_json(
+                        f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{ins_code}", attempts=1
+                    ).get("instrumentInfo") or {}
+                    contract_size = stock_number(info.get("contractSize"))
+                    if normalize_symbol(info.get("lVal18AFC")) != symbol or not contract_size or not isfinite(contract_size) or not contract_size.is_integer() or contract_size <= 0:
+                        raise ValueError("اندازهٔ قرارداد اختیار از TSETMC دریافت نشد؛ دوباره تلاش کنید.")
+                values = (symbol, base, numbers["base_purchase_price"], numbers["option_sale_price"],
+                          int(numbers["base_quantity"]), int(numbers["option_quantity"]), int(contract_size), strike, expiry)
+                if existing is not None:
+                    connection.execute(
+                        """UPDATE saved_option_strategies SET option_symbol=?, base_symbol=?,
+                        base_purchase_price=?, option_sale_price=?, base_quantity=?, option_quantity=?,
+                        contract_size=?, strike=?, expiry_date=? WHERE id=?""",
+                        (*values, strategy_id),
+                    )
+                    record = connection.execute("SELECT * FROM saved_option_strategies WHERE id=?", (strategy_id,)).fetchone()
+                    return jsonify({"strategy": dict(record)})
                 cursor = connection.execute(
                     """INSERT INTO saved_option_strategies
                     (option_symbol, base_symbol, base_purchase_price, option_sale_price,
                      base_quantity, option_quantity, contract_size, strike, expiry_date, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (symbol, base, numbers["base_purchase_price"], numbers["option_sale_price"],
-                     int(numbers["base_quantity"]), int(numbers["option_quantity"]), int(contract_size), strike, expiry,
-                     datetime.now(IRAN_TIMEZONE).isoformat()),
+                    (*values, datetime.now(IRAN_TIMEZONE).isoformat()),
                 )
                 record = connection.execute("SELECT * FROM saved_option_strategies WHERE id=?", (cursor.lastrowid,)).fetchone()
                 return jsonify({"strategy": dict(record)}), 201
@@ -12584,13 +12642,17 @@ def stock_buy_queue_filter():
         use_live_data = request.args.get(
             "live", default="1", type=str
         ).strip().lower() in {"1", "true", "yes", "on"}
+        use_saved_data = request.args.get(
+            "use_saved_data", default="0", type=str
+        ).strip().lower() in {"1", "true", "yes", "on"}
         return Response(
             json.dumps(
                 get_stock_buy_queue_summary(
                     limit=request.args.get("count", default=10, type=int),
                     source=request.args.get("source") or "all",
                     use_previous_day=use_previous_day,
-                    live=use_live_data and not use_previous_day,
+                    live=use_live_data and not use_previous_day and not use_saved_data,
+                    use_saved_data=use_saved_data,
                 ),
                 ensure_ascii=False,
             ),
@@ -12615,13 +12677,17 @@ def stock_sell_queue_filter():
         use_live_data = request.args.get(
             "live", default="1", type=str
         ).strip().lower() in {"1", "true", "yes", "on"}
+        use_saved_data = request.args.get(
+            "use_saved_data", default="0", type=str
+        ).strip().lower() in {"1", "true", "yes", "on"}
         return Response(
             json.dumps(
                 get_stock_sell_queue_summary(
                     limit=request.args.get("count", default=10, type=int),
                     source=request.args.get("source") or "all",
                     use_previous_day=use_previous_day,
-                    live=use_live_data and not use_previous_day,
+                    live=use_live_data and not use_previous_day and not use_saved_data,
+                    use_saved_data=use_saved_data,
                 ),
                 ensure_ascii=False,
             ),
@@ -12666,6 +12732,33 @@ def get_watch_market_charts():
         content_type="application/json; charset=utf-8",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.route("/monthly-reports")
+def get_monthly_reports():
+    result = monthly_reports_service.payload()
+    if request.args.get("refresh") == "1" or not result["initialized"]:
+        monthly_reports_service.start_refresh()
+        result = monthly_reports_service.payload()
+    return Response(
+        json.dumps(result, ensure_ascii=False, allow_nan=False),
+        content_type="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.route("/monthly-reports/refresh", methods=["POST"])
+def refresh_monthly_reports():
+    options = request.get_json(silent=True)
+    if not isinstance(options, dict):
+        return jsonify({"error": "تنظیمات بروزرسانی معتبر نیست."}), 400
+    try:
+        started = monthly_reports_service.start_refresh(
+            days=options.get("days", 0), symbols=options.get("symbols", [])
+        )
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    return jsonify(monthly_reports_service.payload()), 202 if started else 200
 
 
 @app.route("/commodities")
