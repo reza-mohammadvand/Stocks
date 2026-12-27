@@ -12,7 +12,7 @@ The dashboard has nine main tabs:
 - **Stock Strategy** restores saved screening settings but waits for Run Filter before its first execution. Periodic refresh starts screening only after that manual run.
 - **Option Strategy** shows a covered-call table with sortable columns and filters for symbols and days to expiry.
 - **Options** presents option-based market-expectation analysis.
-- **Monthly Reports** covers **Folad and Kachad**, with sortable sales growth, annual sales forecasts, expected net margin, net profit, and expected P/E alongside company and report metadata. It supports symbol search and a manual report refresh.
+- **Monthly Reports** discovers ordinary equity symbols automatically, including new IPOs, with sortable sales growth, annual sales forecasts, expected net margin, net profit, expected P/E and P/S alongside company and report metadata. It supports symbol search and a manual report refresh.
 - **Commodities** lists products and their related stock symbols, with latest available prices, dates, units, and source links.
 - **Markets** presents six intraday Tehran-market charts today and is structured to expand with currency, gold, silver, copper, and other cross-market data.
 
@@ -37,7 +37,7 @@ Option Strategy also stores user-entered covered-call positions in SQLite. Regis
 - Calculates break-even distance, weighted averages, and effective returns.
 - Shows the nearest expiries for every underlying symbol.
 - Ranks options by their share of traded value, including leverage and moneyness status.
-- Uses the current ±6% daily range for leveraged-fund underlyings in option-burning calculations; ordinary underlyings retain their configured default range.
+- From December 26, 2026, option-burning fallback ranges are ±5% for ordinary stocks, rights and ETFs, and ±8% for leveraged equity funds. Actual TSETMC daily limits take precedence, preserving the base-market yellow/orange/red boards' ±3%/±2%/±1% limits and negotiated-market exceptions. The server includes each underlying's resolved range in the shared response; the browser fallback follows the same dated policy. Historical stock queues and price-power charts continue using each saved session's actual ceiling/floor; earlier sessions are not rewritten with today's limits.
 - Filters contracts by minimum traded value and minimum leverage, with independent call/put toggles that can also be enabled together.
 - Supports symbol search, expiry-day filters, sorting, and calculation details.
 - Keeps the last successful dataset visible during refresh and replaces it only after a new response is ready.
@@ -45,14 +45,63 @@ Option Strategy also stores user-entered covered-call positions in SQLite. Regis
 
 ### Monthly Reports
 
-The current report universe contains **Folad (`IRO1FOLD0001`)** and
-**Kachad (`IRO1CHML0001`, Chadormalu Mining and Industrial Company)**. Each
-symbol uses its own fiscal metadata, monthly reports, income statements,
-market cap, forecasts, margins, and expected valuation. Opening the tab
-bootstraps its public BourseView JSON data once. Subsequent visits immediately
-read SQLite; the **Refresh** button checks the provider again in a background
-worker. Existing rows remain visible during refresh and source failures. The
+The report universe follows the project's complete TSETMC equity catalogue;
+Folad and Kachad remain fallback seeds. New ordinary-stock listings are registered
+with their authoritative instrument identifiers automatically, without editing
+Python or restarting the server. Cached catalogue changes are checked at most
+once a minute when the tab is loaded. Each manual **Refresh** additionally checks
+the live market-watch catalogue in the background, so a new IPO can be included
+before the complete-stock tab's scheduled daily close update. Cached rows load
+without an online catalogue request. Funds, options, rights and secondary
+numbered instruments are excluded from this company-report universe. Existing
+registered symbols and their stored reports survive a temporary discovery failure.
+
+Each symbol uses its own fiscal metadata, monthly reports, income statements,
+market cap, forecasts, margins, and expected valuation. New symbols appear with
+empty report fields until their reports are fetched; source gaps remain visible
+in the incomplete-data dialog. Opening an uninitialized report database
+bootstraps BourseView data once. Subsequent visits immediately read SQLite; the
+**Refresh** button checks reports in a background worker. Existing rows remain
+visible during refresh and source failures. The
 displayed update date is the last successful refresh, using the Tehran calendar day without a time of day. Table widths adapt to the available space, units appear below headings, and header hover does not move or restyle their contents.
+
+The refresh status shows completed/total progress and a final count of updated,
+skipped and incomplete symbols. A missing detailed sales report is a per-symbol
+issue: it is recorded in the issues dialog and later symbols continue processing.
+It is not displayed as a batch-stopping failure after the whole list completes.
+Provider-wide authentication or quota failures are reported separately and stop
+further requests. Completed batch counters persist across server restarts, and a
+temporary failure while polling progress does not cancel polling or clear rows.
+
+Refreshes first check each symbol's public filings. Complete cached reports with
+no unseen monthly or income-statement announcement are skipped after that single
+listing request, including in the default zero-day mode. Filing IDs, publication
+times and titles detect new reports and corrections to older periods. Download
+checkpoints are saved only after successful report downloads; existing complete
+rows bootstrap their checkpoints from the previously saved filings. New symbols
+and incomplete/failed rows are retried to fill missing data. Dollar-file changes
+still recalculate forecasts locally. A bulk market-watch quote refresh updates
+market caps and P/E/P/S independently of whether reports need downloading.
+
+`data/monthly_report_exclusions.json` is the editable exclusion list, initially
+`[]`. Add display-symbol strings to hide them and omit them from report refreshes.
+Changes take effect on the next tab load or refresh without a restart; removing
+a symbol from this list re-enables it. Historical reports are retained. If the
+file is unreadable or invalid, the last valid exclusions are retained, including
+across restarts, with a short warning. Selected-symbol refresh still applies only
+to selected symbols; with no selection it includes every active discovered symbol.
+
+`data/monthly_report_excluded_industries.json` excludes entire industries from
+this report tab and its refresh jobs, including future IPOs: banks and credit
+institutions; insurance and pension funds; multi-industry holding companies;
+real-estate development and property; and investment companies. The industry is
+kept in the report database, normalized against the official catalogue labels,
+and applied together with symbol exclusions. A new IPO's unknown industry is
+resolved from TSETMC instrument metadata during online discovery; with active
+industry exclusions it waits for classification before becoming eligible.
+Excluded companies' stored reports are retained, and other dashboard tabs are
+unaffected. Removing an industry from the file re-enables its companies. Invalid
+files retain the last valid rules across restarts.
 
 Each row has a selection checkbox. Refresh targets selected symbols, or all
 enabled symbols when nothing is selected; the select-all checkbox also clears
@@ -98,8 +147,11 @@ independent of `data/stocks.db`.
 - After a fiscal year-end change, historical monthly and quarterly statements retain their own reported fiscal-month counters. A new fiscal year's first month/quarter resets independently of today's calendar. The prior-year YTD comparison sums standalone sales across the same calendar-month window as the current fiscal YTD, so an 11-month period is not compared with an old 8-month cumulative report. Incomplete history for such a window is reported rather than silently mixing periods.
 - Financial-YTD sales growth: `(latest cumulative sales / same-period previous-year cumulative sales - 1) * 100`. This equals the ratio of summed standalone monthly differences when all months are available, without repeatedly adding cumulative totals. A missing intermediate month does not invalidate this direct cumulative comparison.
 - Monthly sales growth: `(latest standalone monthly sales / previous standalone monthly sales - 1) * 100`. Missing adjacent cumulative figures leave monthly sales/growth blank; fiscal-year resets never subtract the previous year's final cumulative amount.
-- **Expected annual sales** adds actual fiscal-YTD sales to a sequential forecast through fiscal year-end. Each future month's standalone sales equals the immediately preceding actual/forecast month multiplied by `(same month's prior-year standalone sales / prior-year previous month's standalone sales)`. These are month-to-month factors, not percentage-point changes or a repeated annual growth rate. The forecast follows each company's fiscal calendar, includes decreases, and is recomputed as new actual reports arrive. At fiscal year-end it equals reported actual sales. Missing history, a nonpositive denominator, or negative sales leave the forecast blank with an explanation rather than returning a partial annual total. Values are stored in rials, displayed in HEMAT, and sortable at full precision; the monthly factors, estimates, actual YTD, and forecast subtotal are retained in the summary for audit.
-- **Expected net profit margin (%)** uses `50% * latest quarter's net margin + 30% * arithmetic mean of the last four consecutive quarter margins + 20% * the next fiscal quarter's margin one year earlier`. The seasonal quarter is derived from the income-statement calendar, independently of the latest monthly sales report. The API `/statements/income` is requested with `periodicity=q`, `as_reported=true`, `consolidated=false`, `currency=IRR`, eight periods, and actual scenarios. Sales (item 44) and net profit (item 66) come from the same nonconsolidated income statements; cumulative year-to-date amounts are differenced to standalone quarters, with the first fiscal quarter used directly. The denominator is quarterly statement sales, never monthly production-report sales. Losses and zero net income remain valid, while missing consecutive quarters, missing prior cumulative statements, fiscal-year changes, or nonpositive sales produce a dash and an explanation instead of changing the weights. Raw responses and normalized cumulative statements are retained in `quarterly_income` within `data/monthly_reports.db`. The summary preserves all four independent quarterly margins and each weighted component; the displayed percentage has two decimal places and sorts at full precision.
+- **Expected annual sales** adds actual fiscal-YTD sales to a sequential dollar-normalized forecast through fiscal year-end. For target month `t`, forecast sales are `previous month's sales / previous month's dollar rate * (1 + weighted growth) * target month's dollar rate`. Weighted growth is `50% * the same calendar month's prior-year dollar-sales growth + 50% * arithmetic mean of the preceding 12 monthly dollar-sales growth rates`. Dollar-sales growth is `(sales_t / dollar_t) / (sales_(t-1) / dollar_(t-1)) - 1`. Cap each positive rate above 50% at 50% before using it in either weighted component; negative rates retain their actual values. Each newly predicted growth rate enters the next month's rolling 12-month window and replaces its oldest observation. Forecasts follow each company's fiscal calendar; at fiscal year-end the annual figure equals actual reported sales. Missing required history or dollar prices, nonpositive historical denominators, and negative monthly sales produce a dash and an explanation instead of a partial annual total. Monthly source prices, USD amounts, raw/applied growth rates, all rolling-window observations, predicted monthly sales and subtotals are retained for audit. Net profit and expected P/E use the recalculated annual sales.
+- **Monthly dollar inputs** come from the user-maintained `Dollar.xlsx` in the project root: years across the first row and Persian month names down the first column. The `av` row is ignored. Save monthly edits to that same file; the next Monthly Reports load or refresh detects changed contents and recomputes cached forecasts without fetching reports again or changing their source-update dates. Valid rates and their source sheet/cell are stored in `monthly_dollar_rates` inside `data/monthly_reports.db`. Blank/zero/invalid required prices are never guessed. A temporarily unreadable file keeps the last successfully imported rates with a visible issue until it can be read again; the workbook itself is never rewritten by the application.
+- **Expected P/S** is market cap divided by expected annual sales, using unrounded amounts in the same currency. It is persisted with the cached valuation, appears as the last sortable column, and recalculates when reports, market cap or dollar inputs change. It remains available when net-margin data is missing; missing inputs or zero annual sales produce a dash.
+- **Expected net profit margin (%)** uses `50% * latest quarter's net margin + 30% * arithmetic mean of the last four consecutive quarter margins + 20% * the next fiscal quarter's margin one year earlier`. The seasonal quarter is derived from the income-statement calendar, independently of the latest monthly sales report. The API `/statements/income` is requested with `periodicity=q`, `as_reported=true`, `consolidated=false`, `currency=IRR`, sixteen periods, and actual scenarios. This provides the predecessor cumulative statement needed to derive twelve standalone quarters even when the oldest quarter is not the first fiscal quarter. Sales (item 44), gross profit (item 52), and net profit (item 66) come from the same nonconsolidated income statements; cumulative year-to-date amounts are differenced to standalone quarters, with the first fiscal quarter used directly. The denominator is quarterly statement sales, never monthly production-report sales. Losses and zero net income remain valid, while missing consecutive quarters, missing prior cumulative statements, fiscal-year changes, or nonpositive sales produce a dash and an explanation instead of changing the weights. Raw responses and normalized cumulative statements are retained in `quarterly_income` within `data/monthly_reports.db`. The summary preserves all four independent quarterly margins and each weighted component; the displayed percentage has two decimal places and sorts at full precision.
+- **Margin outlier adjustment:** compare the three raw components before weighting. A positive component at least twice each of the other two is checked against the arithmetic mean of the latest twelve consecutive standalone quarterly net margins. If it is strictly more than 1.5 times that positive twelve-quarter mean, replace it with the gross margin of the same quarter. For the four-quarter component, apply both tests to the original four-quarter net-margin mean; the replacement is the arithmetic mean of those same four quarters' gross margins. Gross margin is gross profit divided by statement sales, not operating profit. All decisions use the original components, and the 50/30/20 weights stay unchanged. Missing twelve-quarter history or gross profit retains the original value with an issue; a nonpositive reference mean also produces an issue rather than an ambiguous percentage comparison. Original values, replacement values, periods, and the twelve-quarter reference are persisted and shown in the margin tooltip. On unchanged filings, an outstanding history check fetches only income statements once per latest quarter and calculation version. Previously cached gross profit is recovered from raw statements, and cached valuations are recalculated locally when this rule changes.
 - **Net profit** is the expected annual sales multiplied by the expected net margin divided by 100. It is stored in rials and displayed in HEMAT. **Expected P/E** divides the row's market cap by that expected net profit, using unrounded amounts in the same currency. Both columns sort at full precision and are recalculated/stored with report updates and cache migrations. Zero profit produces a dash for P/E with an explanation; negative profit produces the negative ratio defined by the formula. Missing inputs remain blank. A missing new market-cap response uses the same last positive cached market cap as the displayed market-value column.
 - The derived monthly breakdown is persisted in the summary, while original API responses and source amounts remain unchanged. Versioned calculation migration recomputes existing summaries without fetching data again or changing their source-update timestamps. Negative monthly differences are retained as calculated and reported in the incomplete-data dialog.
 - Fiscal-year boundaries come from company metadata; incomplete comparisons and nonpositive denominators show a dash.

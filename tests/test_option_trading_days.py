@@ -1,5 +1,6 @@
 import unittest
-from datetime import date
+from datetime import date, datetime
+from unittest.mock import patch
 
 import app as stock_app
 
@@ -133,7 +134,7 @@ class OptionTradingDaysTests(unittest.TestCase):
         self.assertEqual(rows[0]["symbol"], "اختیار معتبر")
         self.assertEqual(rows[0]["best_buy_price"], 10)
 
-    def test_option_burning_uses_six_percent_for_all_leveraged_funds(self):
+    def test_option_burning_uses_eight_percent_for_all_leveraged_funds(self):
         leveraged_symbols = (
             "اهرم",
             "بیدار",
@@ -163,11 +164,12 @@ class OptionTradingDaysTests(unittest.TestCase):
                             }],
                         }],
                     }],
+                    as_of=date(2026, 12, 26),
                 )
 
                 self.assertEqual(
                     rows[0]["option_burning_percentage"],
-                    100,
+                    75,
                 )
 
         ordinary_rows = stock_app.build_option_burning_summary(
@@ -184,11 +186,76 @@ class OptionTradingDaysTests(unittest.TestCase):
                     }],
                 }],
             }],
+            as_of=date(2026, 12, 26),
         )
         self.assertEqual(
             ordinary_rows[0]["option_burning_percentage"],
-            200,
+            120,
         )
+
+    def test_daily_ranges_preserve_boards_negotiated_limits_and_history(self):
+        new_day = date(2026, 12, 26)
+        old_day = date(2026, 12, 25)
+        for symbol, old, new in (("فولاد", 3, 5), ("اهرم", 6, 8)):
+            self.assertEqual(stock_app.option_base_daily_range_percent({"base_symbol": symbol}, old_day), old)
+            self.assertEqual(stock_app.option_base_daily_range_percent({"base_symbol": symbol}, new_day), new)
+        for board, percentage in (("زرد", 3), ("نارنجی", 2), ("قرمز", 1)):
+            with self.subTest(board=board):
+                self.assertEqual(stock_app.option_base_daily_range_percent(
+                    {"base_symbol": "آزمون", "market_board": board}, new_day), percentage)
+                self.assertEqual(stock_app.option_base_daily_range_percent({
+                    "base_symbol": "آزمون", "yesterday_price": 1000,
+                    "daily_upper_price": 1000 + percentage * 10,
+                    "daily_lower_price": 1000 - percentage * 10,
+                }, new_day), percentage)
+        negotiated = {"base_symbol": "آزمون", "market_type": "بازار توافقی"}
+        self.assertIsNone(stock_app.option_base_daily_range_percent(negotiated, new_day))
+        self.assertEqual(stock_app.option_base_daily_range_percent({
+            **negotiated, "yesterday_price": 1000, "daily_upper_price": 1100, "daily_lower_price": 900,
+        }, new_day), 10)
+        self.assertEqual(stock_app.option_base_daily_range_percent({
+            "base_symbol": "آزمون", "yesterday_price": 10003,
+            "daily_upper_price": 10503, "daily_lower_price": 9503,
+        }, new_day), 5)
+
+    def test_burning_scores_use_each_underlying_actual_exchange_limits(self):
+        bases = []
+        for index, percentage in enumerate((5, 8, 3, 2, 1, 10)):
+            bases.append({
+                "base_symbol": f"آزمون{index}", "yesterday_price": 1000,
+                "daily_upper_price": 1000 + percentage * 10,
+                "daily_lower_price": 1000 - percentage * 10,
+                "groups": [{"trading_days_remaining": 2, "options": [{
+                    "symbol": f"اختیار{index}", "option_last_price": 10,
+                    "best_buy_price": 10, "breakeven_distance": 20,
+                }]}],
+            })
+        results = stock_app.build_option_burning_summary(bases, limit=None, as_of=date(2026, 12, 26))
+        scores = {row["symbol"]: row["option_burning_percentage"] for row in results}
+        for index, percentage in enumerate((5, 8, 3, 2, 1, 10)):
+            self.assertEqual(scores[f"اختیار{index}"], round(20 / (2 * percentage) * 100, 2))
+
+    def test_shared_response_carries_the_underlying_actual_daily_range(self):
+        def market_row(code, symbol, description, last):
+            fields = [""] * 26
+            fields[0], fields[1], fields[2], fields[3] = code, "IRO1TEST0001", symbol, description
+            fields[7], fields[10], fields[24] = str(last), "1000000", "1000"
+            return fields
+        base = market_row("10000000000001", "فولاد", "فولاد مبارکه", 1000)
+        base[13], base[19], base[20] = "1000", "1030", "970"
+        option = market_row("10000000000002", "ضفلا1200", "اختیارخ فولاد-1100-1405/12/01", 100)
+        with patch.object(stock_app, "fetch_market_watch_snapshot", return_value=(
+            [",".join(base), ",".join(option)],
+            {option[0]: {"best_buy_price": 100, "best_sell_price": 110}},
+        )), patch.object(stock_app, "get_iran_now", return_value=datetime(2026, 12, 26, 10, tzinfo=stock_app.IRAN_TIMEZONE)), patch.object(
+            stock_app, "save_trade_value_snapshot"
+        ):
+            payload = stock_app.generate_market_expectations()
+        self.assertEqual(payload["bases"][0]["daily_range_percent"], 3)
+        self.assertEqual(payload["bases"][0]["daily_upper_price"], 1030)
+        self.assertEqual(payload["bases"][0]["daily_lower_price"], 970)
+        row = payload["option_burning_all"][0]
+        self.assertEqual(row["option_burning_percentage"], round(20 / (row["days_remaining"] * 3) * 100, 2))
 
 
 if __name__ == "__main__":

@@ -28,7 +28,10 @@ from monthly_reports import MonthlyReportsService
 app = Flask(__name__)
 CORS(app)
 monthly_reports_service = MonthlyReportsService(
-    os.path.join(app.root_path, "data", "monthly_reports.db")
+    os.path.join(app.root_path, "data", "monthly_reports.db"),
+    catalog_provider=lambda refresh=False: monthly_report_catalog(refresh=refresh),
+    excluded_symbols_file=os.path.join(app.root_path, "data", "monthly_report_exclusions.json"),
+    excluded_industries_file=os.path.join(app.root_path, "data", "monthly_report_excluded_industries.json"),
 )
 
 # =========================================================
@@ -8515,6 +8518,43 @@ def fetch_all_stock_market_watch():
     return parse_all_stock_market_watch(fetch_stock_market_watch_plus_text())
 
 
+def monthly_report_catalog(refresh=False):
+    """Share the equity universe; online refresh discovers IPOs before daily close."""
+    rows = fetch_all_stock_market_watch() if refresh else read_all_stock_database()[0]
+    cached_by_isin = {}
+    if refresh and any(not row.get("industry") and re.fullmatch(r"IRO[1357][A-Z0-9]{8}", str(row.get("instrument_id") or "").upper())
+                       and is_all_stock_equity_instrument(row.get("symbol"), row.get("instrument_id"), row.get("company"), row.get("category"), row.get("session_type"))
+                       for row in rows):
+        cached_by_isin = {row.get("instrument_id"): row for row in read_all_stock_database()[0]}
+    records = []
+    for row in rows:
+        isin = str(row.get("instrument_id") or "").strip().upper()
+        if not re.fullmatch(r"IRO[1357][A-Z0-9]{8}", isin):
+            continue
+        if not is_all_stock_equity_instrument(
+            row.get("symbol"), isin, row.get("company"), row.get("category"), row.get("session_type")
+        ):
+            continue
+        industry = row.get("industry") or cached_by_isin.get(isin, {}).get("industry")
+        if refresh and not industry and row.get("ins_code"):
+            try:
+                info = fetch_tsetmc_json(
+                    f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{row['ins_code']}", attempts=1
+                ).get("instrumentInfo") or {}
+                industry = (info.get("sector") or {}).get("lSecVal")
+            except (requests.RequestException, ValueError, TypeError):
+                pass
+        market_value = stock_number(row.get("market_value"))
+        if market_value is None:
+            price, shares = stock_number(row.get("price")), stock_number(row.get("share_count"))
+            market_value = price * shares if price and shares and price > 0 and shares > 0 else None
+        records.append({"symbol": row["symbol"], "company": row.get("company") or row["symbol"],
+                        "isin": isin, "market_value": market_value, "industry": industry})
+    if refresh and not records:
+        raise ValueError("فهرست آنلاین نمادهای سهام خالی یا نامعتبر است.")
+    return records
+
+
 def fetch_stock_market_map():
     """Fetch current price, volume, and value in one Market Watch request."""
     instruments = fetch_all_stock_market_watch()
@@ -9715,8 +9755,9 @@ mapping = {
     for option_symbol, base_symbol in mapping.items()
 }
 
-LEVERAGED_FUND_DAILY_RANGE_PERCENT = 6
-DEFAULT_OPTION_BURNING_RANGE_PERCENT = 3
+PRICE_LIMIT_RULES_EFFECTIVE_DATE = date(2026, 12, 26)
+LEVERAGED_FUND_DAILY_RANGE_PERCENT = 8
+DEFAULT_OPTION_BURNING_RANGE_PERCENT = 5
 LEVERAGED_FUND_OPTION_BASE_SYMBOLS = frozenset(
     normalize_symbol(symbol)
     for symbol in (
@@ -9732,6 +9773,43 @@ LEVERAGED_FUND_OPTION_BASE_SYMBOLS = frozenset(
         "نارنج اهرم",
     )
 )
+
+
+def option_base_daily_range_percent(base, as_of=None):
+    """Use actual exchange limits, retaining board exceptions and older rules."""
+    reference = stock_number(base.get("yesterday_price"))
+    upper = stock_number(base.get("daily_upper_price"))
+    lower = stock_number(base.get("daily_lower_price"))
+    if (
+        reference is not None and reference > 0
+        and upper is not None and lower is not None
+        and 0 < lower <= reference <= upper and lower < upper
+    ):
+        percentage = max(upper / reference - 1, 1 - lower / reference) * 100
+        # Exchange tick rounding can turn a nominal 5% into e.g. 4.999%.
+        nearest = round(percentage)
+        return float(nearest) if nearest > 0 and abs(percentage - nearest) <= 0.05 else round(percentage, 4)
+
+    board = normalize_symbol(base.get("market_board") or base.get("market_type")).replace(" ", "").lower()
+    if "توافق" in board or board == "negotiated":
+        # Never invent a new 5% limit for a negotiated-market instrument.
+        return None
+    for labels, percentage in (
+        (("yellow", "زرد", "تابلوزرد"), 3),
+        (("orange", "نارنجی", "تابلونارنجی"), 2),
+        (("red", "قرمز", "تابلوقرمز"), 1),
+    ):
+        if board in labels:
+            return percentage
+
+    current_date = as_of or get_iran_now().date()
+    if isinstance(current_date, datetime):
+        current_date = current_date.date()
+    revised_rules = current_date >= PRICE_LIMIT_RULES_EFFECTIVE_DATE
+    symbol = normalize_symbol(base.get("base_symbol") or base.get("symbol"))
+    if symbol in LEVERAGED_FUND_OPTION_BASE_SYMBOLS:
+        return LEVERAGED_FUND_DAILY_RANGE_PERCENT if revised_rules else 6
+    return DEFAULT_OPTION_BURNING_RANGE_PERCENT if revised_rules else 3
 
 
 def is_option_description(description, option_type=None):
@@ -11609,16 +11687,14 @@ def build_option_burning_summary(
     bases,
     limit=20,
     best_buy_fetcher=fetch_option_best_buy_price,
+    as_of=None,
 ):
     """Build ranked rows using contracts whose last price and best bid are valid."""
     option_groups = []
     for base in bases:
-        base_symbol = normalize_symbol(base.get("base_symbol"))
-        allowed_range = (
-            LEVERAGED_FUND_DAILY_RANGE_PERCENT
-            if base_symbol in LEVERAGED_FUND_OPTION_BASE_SYMBOLS
-            else DEFAULT_OPTION_BURNING_RANGE_PERCENT
-        )
+        allowed_range = option_base_daily_range_percent(base, as_of=as_of)
+        if allowed_range is None or allowed_range <= 0:
+            continue
 
         for group in base.get("groups") or []:
             trading_days = parse_number(group.get("trading_days_remaining"))
@@ -11716,6 +11792,7 @@ def generate_market_expectations(use_saved_trade_value=False):
 
     option_mapping = build_dynamic_option_mapping(rows)
     market_prices = {}
+    market_limits = {}
 
     for row in rows:
         fields = row.split(",")
@@ -11724,6 +11801,11 @@ def generate_market_expectations(use_saved_trade_value=False):
         price = parse_number(fields[7])
         if price is not None:
             market_prices[normalize_symbol(fields[2])] = price
+        market_limits[normalize_symbol(fields[2])] = {
+            "yesterday_price": stock_number(fields[13]),
+            "daily_upper_price": stock_number(fields[19]),
+            "daily_lower_price": stock_number(fields[20]),
+        }
 
     now = get_iran_now()
     should_use_snapshot = use_saved_trade_value or now.hour < 9
@@ -11983,9 +12065,11 @@ def generate_market_expectations(use_saved_trade_value=False):
             bases[base_symbol],
             key=lambda item: (item["days_remaining"], item["expiry_date"]),
         )
-        output.append({"base_symbol": base_symbol, "groups": groups})
+        base = {"base_symbol": base_symbol, "groups": groups, **market_limits.get(base_symbol, {})}
+        base["daily_range_percent"] = option_base_daily_range_percent(base, as_of=now.date())
+        output.append(base)
 
-    option_burning_all = build_option_burning_summary(output, limit=None)
+    option_burning_all = build_option_burning_summary(output, limit=None, as_of=now.date())
     option_burning = option_burning_all[:20]
     put_options.sort(
         key=lambda item: (item["trade_value"], item["symbol"]),

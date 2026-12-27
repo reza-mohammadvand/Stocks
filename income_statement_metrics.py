@@ -9,6 +9,9 @@ import jdatetime
 MARGIN_WARNINGS = {
     "missing_income_statements": "صورت‌های سود و زیان فصلی برای حاشیه سود انتظاری دریافت نشده‌اند.",
     "incomplete_margin_quarters": "چهار فصل متوالی با سود خالص و فروش معتبر برای حاشیه سود انتظاری موجود نیست.",
+    "incomplete_outlier_margin_history": "یکی از اجزای حاشیه سود غیرعادی است، اما ۱۲ فصل معتبر برای بررسی آن موجود نیست؛ اصلاح هنوز اعمال نشده است.",
+    "invalid_outlier_margin_reference": "میانگین حاشیه سود ۱۲ فصل صفر یا منفی است؛ مقایسهٔ درصدی برای اصلاح مقدار غیرعادی معتبر نیست.",
+    "missing_outlier_gross_margin": "مقدار غیرعادی حاشیه سود شناسایی شد، اما سود ناخالص همان فصل‌ها برای جایگزینی موجود نیست.",
 }
 
 
@@ -48,7 +51,7 @@ def parse_income_statements(payload):
             "year": period.year, "month": period.month, "period_end": period.strftime("%Y/%m/%d"),
             "fiscal_month": finite_number(item.get("fiscalMonth")),
             "fiscal_year_changed": bool(item.get("isFiscalYearChanged")),
-            "sales_ytd": amount(44), "net_profit_ytd": amount(66),
+            "sales_ytd": amount(44), "net_profit_ytd": amount(66), "gross_profit_ytd": amount(52),
             "published_at": str(item.get("publishDate") or ""),
             "statement_key": str(item.get("statementKey") or ""), "raw": item,
         }
@@ -66,6 +69,9 @@ def calculate_expected_net_margin(records, fiscal):
         "net_margin_quarters": [], "net_margin_next_period": None,
         "net_margin_seasonal_period": None, "net_margin_issue": None,
         "net_margin_weights": {"latest": .5, "four_quarter_average": .3, "seasonal": .2},
+        "net_margin_original_components": {}, "net_margin_adjustments": [],
+        "net_margin_twelve_quarter_average": None, "net_margin_reference_quarters": [],
+        "net_margin_history_missing": False, "net_margin_gross_missing": False,
         "warnings": [],
     }
     if not records or not fiscal:
@@ -80,7 +86,8 @@ def calculate_expected_net_margin(records, fiscal):
 
     def quarter(index):
         row = indexed.get(index)
-        item = {"period": period_name(index), "sales": None, "net_profit": None, "margin": None, "issue": None}
+        item = {"period": period_name(index), "sales": None, "net_profit": None, "margin": None,
+                "gross_profit": None, "gross_margin": None, "issue": None}
         if row is None:
             item["issue"] = "صورت سود و زیان این فصل موجود نیست."
             return item
@@ -92,6 +99,7 @@ def calculate_expected_net_margin(records, fiscal):
             item["issue"] = "طول دورهٔ گزارش سه‌ماهه نیست یا تغییر دورهٔ مالی، تفکیک فصل را نامشخص کرده است."
             return item
         sales, profit = finite_number(row["sales_ytd"]), finite_number(row["net_profit_ytd"])
+        gross = finite_number(row.get("gross_profit_ytd"))
         if sales is None or profit is None:
             item["issue"] = "مبلغ فروش یا سود خالص گزارش موجود نیست."
             return item
@@ -104,7 +112,9 @@ def calculate_expected_net_margin(records, fiscal):
                 return item
             sales -= finite_number(previous["sales_ytd"])
             profit -= finite_number(previous["net_profit_ytd"])
-        item.update(sales=sales, net_profit=profit, fiscal_quarter=fiscal_month // 3)
+            previous_gross = finite_number(previous.get("gross_profit_ytd"))
+            gross = gross - previous_gross if gross is not None and previous_gross is not None else None
+        item.update(sales=sales, net_profit=profit, gross_profit=gross, fiscal_quarter=fiscal_month // 3)
         if sales <= 0:
             item["issue"] = "فروش مستقل فصل صفر یا منفی است؛ حاشیه سود قابل محاسبه نیست."
             return item
@@ -113,6 +123,9 @@ def calculate_expected_net_margin(records, fiscal):
             item["issue"] = "حاشیه سود فصل معتبر نیست."
             return item
         item["margin"] = margin
+        if gross is not None:
+            gross_margin = gross / sales * 100
+            item["gross_margin"] = gross_margin if math.isfinite(gross_margin) else None
         return item
 
     quarters = [quarter(index) for index in range(latest - 9, latest + 1, 3)]
@@ -125,6 +138,41 @@ def calculate_expected_net_margin(records, fiscal):
         result["net_margin_issue"] = "؛ ".join(item["period"] + ": " + item["issue"] for item in invalid)
         return result
     average = math.fsum(item["margin"] for item in quarters) / 4
-    result.update(net_margin_four_quarter_average=average,
-                  expected_net_margin=.5 * quarters[-1]["margin"] + .3 * average + .2 * quarters[0]["margin"])
+    original = {"latest": quarters[-1]["margin"], "four_quarter_average": average, "seasonal": quarters[0]["margin"]}
+    applied = dict(original)
+    result["net_margin_original_components"] = dict(original)
+    candidates = [key for key, value in original.items() if value > 0
+                  and all(value >= 2 * other for name, other in original.items() if name != key)]
+    if candidates:
+        history = [quarter(index) for index in range(latest - 33, latest + 1, 3)]
+        result["net_margin_reference_quarters"] = history
+        if any(point["margin"] is None for point in history):
+            result["net_margin_history_missing"] = True
+            result["warnings"].append("incomplete_outlier_margin_history")
+        else:
+            reference = math.fsum(point["margin"] for point in history) / 12
+            result["net_margin_twelve_quarter_average"] = reference
+            if reference <= 0:
+                result["warnings"].append("invalid_outlier_margin_reference")
+            else:
+                gross_components = {"latest": quarters[-1]["gross_margin"], "seasonal": quarters[0]["gross_margin"],
+                                    "four_quarter_average": math.fsum(point["gross_margin"] for point in quarters) / 4
+                                    if all(point["gross_margin"] is not None for point in quarters) else None}
+                for key in candidates:
+                    if original[key] <= 1.5 * reference:
+                        continue
+                    replacement = gross_components[key]
+                    if replacement is None:
+                        result["net_margin_gross_missing"] = True
+                        result["warnings"].append("missing_outlier_gross_margin")
+                        continue
+                    applied[key] = replacement
+                    periods = [point["period"] for point in quarters] if key == "four_quarter_average" else [
+                        quarters[-1 if key == "latest" else 0]["period"]]
+                    result["net_margin_adjustments"].append({"component": key, "periods": periods,
+                        "original": original[key], "replacement": replacement, "replacement_type": "gross",
+                        "reference_average": reference})
+    result.update(net_margin_latest=applied["latest"], net_margin_seasonal=applied["seasonal"],
+                  net_margin_four_quarter_average=applied["four_quarter_average"],
+                  expected_net_margin=math.fsum(result["net_margin_weights"][key] * value for key, value in applied.items()))
     return result

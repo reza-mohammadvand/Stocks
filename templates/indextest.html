@@ -10,7 +10,7 @@
     >
     <title>دیدبان بازار سهام</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='monthly-headers-stable-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v='option-burning-width-v1') }}">
     <link rel="icon" href="{{ url_for('static', filename='logo.png', v='market-logo-v2') }}" type="image/png">
 </head>
 <body class="dashboard-shell">
@@ -169,7 +169,7 @@
                 <div id="monthly-reports-status" class="monthly-reports-status" role="status" aria-live="polite"></div>
                 <div id="monthly-reports-table-wrap" class="stocks-table-wrap" role="region" aria-label="گزارش‌های ماهیانه" tabindex="0">
                     <table id="monthly-reports-table" class="stocks-table monthly-reports-table">
-                        <colgroup><col style="width:6%"><col style="width:12%"><col style="width:8%"><col style="width:9%"><col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:9%"><col style="width:8%"><col style="width:7%"></colgroup>
+                        <colgroup><col style="width:6%"><col style="width:11%"><col style="width:7%"><col style="width:8%"><col style="width:6%"><col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:9%"><col style="width:7%"><col style="width:6%"><col style="width:7%"></colgroup>
                         <thead><tr>
                             <th class="stocks-pinned-symbol" data-monthly-sort="symbol" scope="col" aria-sort="none"><button type="button">نماد <span class="monthly-sort-indicator">↕</span></button></th>
                             <th data-monthly-sort="company" scope="col" aria-sort="none"><button type="button">نام شرکت <span class="monthly-sort-indicator">↕</span></button></th>
@@ -183,6 +183,7 @@
                             <th data-monthly-sort="expected_net_margin" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">حاشیه سود انتظاری <small class="monthly-header-unit">(درصد)</small><span class="monthly-sort-indicator">↕</span></button></th>
                             <th data-monthly-sort="expected_net_profit" scope="col" aria-sort="none"><button type="button" class="monthly-header-with-unit">سود خالص <small class="monthly-header-unit">(همت)</small><span class="monthly-sort-indicator">↕</span></button></th>
                             <th data-monthly-sort="expected_pe" scope="col" aria-sort="none"><button type="button"><bdi>P/E</bdi> انتظاری <span class="monthly-sort-indicator">↕</span></button></th>
+                            <th data-monthly-sort="expected_ps" scope="col" aria-sort="none"><button type="button"><bdi>P/S</bdi> انتظاری <span class="monthly-sort-indicator">↕</span></button></th>
                         </tr></thead>
                         <tbody></tbody>
                     </table>
@@ -1829,6 +1830,7 @@
                             <th data-sort-type="number" tabindex="0">درصد <span class="expectations-sort-indicator">↕</span></th>
                             <th data-sort-type="number" tabindex="0">قیمت آخرین معامله <span class="expectations-sort-indicator">↕</span></th>
                             <th data-sort-type="number" tabindex="0">قیمت اولین سرخط خرید <span class="expectations-sort-indicator">↕</span></th>
+                            <th data-option-burning-cost data-sort-type="number" tabindex="0" hidden>درصد کاهش بهای تمام‌شده <span class="expectations-sort-indicator">↕</span></th>
                             <th data-sort-type="text" tabindex="0">وضعیت <span class="expectations-sort-indicator">↕</span></th>
                             <th data-sort-type="number" tabindex="0">شکاف <span class="expectations-sort-indicator">↕</span></th>
                         </tr>
@@ -1866,7 +1868,7 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='scripttest.js', v='strategy-manual-start-v1') }}"></script>
-    <script src="{{ url_for('static', filename='monthly-reports.js', v='monthly-reports-date-v12') }}"></script>
+    <script src="{{ url_for('static', filename='scripttest.js', v='daily-price-limits-20261226-v1') }}"></script>
+    <script src="{{ url_for('static', filename='monthly-reports.js', v='monthly-twelve-quarter-margin-v18') }}"></script>
 </body>
 </html>

@@ -2,19 +2,42 @@ import copy
 import json
 import tempfile
 import unittest
+from fractions import Fraction
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import jdatetime
+from openpyxl import Workbook, load_workbook
+from test_income_statement_metrics import quarter_history
 
 from monthly_reports import (
     BourseViewMonthlyClient, MonthlyReportsService, SourceError,
-    IRAN_TIMEZONE, calculate_growth, fiscal_year_details, parse_periods, parse_announcements,
+    IRAN_TIMEZONE, calculate_growth as calculate_report_growth, fiscal_year_details, parse_periods, parse_announcements,
     parse_report_cumulative_sales,
     calculate_expected_earnings,
     MONTHLY_REPORT_INSTRUMENTS,
 )
+
+
+def flat_dollars():
+    return {(year, month): 10 for year in range(1400, 1408) for month in range(1, 13)}
+
+
+def calculate_growth(periods, fiscal):
+    return calculate_report_growth(periods, fiscal, dollar_rates=flat_dollars())
+
+
+def dollar_workbook(directory):
+    from monthly_dollar_rates import MONTH_NAMES
+    path = Path(directory) / "Dollar.xlsx"
+    workbook = Workbook()
+    workbook.active.append(["ماه", *range(1400, 1408)])
+    for label in MONTH_NAMES:
+        workbook.active.append([label, *([10] * 8)])
+    workbook.save(path)
+    workbook.close()
+    return path
 
 
 def report(values):
@@ -72,8 +95,10 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(result["expected_months"], 8)
         self.assertEqual(result["warnings"], [])
         self.assertEqual(result["remaining_months"], 4)
-        expected_annual_million_rials = 3934013896 + 761952222 / 298742142 * (3668860246 - 2097020559)
-        self.assertAlmostEqual(result["annual_expected_sales"] / 1000000, expected_annual_million_rials, places=4)
+        self.assertEqual(result["forecast_method"], "dollar_weighted_50_50")
+        self.assertEqual(len(result["sales_forecast"]), 4)
+        self.assertEqual(len(result["sales_forecast"][0]["rolling_growth_inputs"]), 12)
+        self.assertEqual(result["annual_expected_sales"], result["fiscal_ytd_sales"] + result["forecast_sales_total"])
 
     def test_fiscal_year_begins_after_actual_end_month(self):
         periods = reported_periods([(1405, 6, 1000, 100), (1405, 7, 120, 100), (1405, 8, 300, 200)])
@@ -137,28 +162,36 @@ class AnnualSalesForecastTests(unittest.TestCase):
         current.extend([(1405, 9, 700, None), (1405, 10, 1000, None)])
         return reported_periods(previous + current)
 
-    def test_sequential_forecast_uses_prior_year_monthly_factors_and_includes_declines(self):
+    def test_sequential_forecast_weights_capped_dollar_growth_and_includes_declines(self):
         result = calculate_growth(self.example(), {"month": 12, "day": 29})
-        self.assertEqual([row["growth_factor"] for row in result["sales_forecast"]], [2, .25])
-        self.assertEqual([row["sales_amount"] for row in result["sales_forecast"]], [600, 150])
-        self.assertEqual(result["forecast_sales_total"], 750)
-        self.assertEqual(result["annual_expected_sales"], 1750)
+        november_growth = (Fraction(1, 2) + (Fraction(1, 2) - Fraction(3, 4) + Fraction(1, 2) + Fraction(1, 3) + Fraction(1, 2)) / 12) / 2
+        december_growth = (-Fraction(3, 4) + (-Fraction(3, 4) + Fraction(1, 2) + Fraction(1, 3) + Fraction(1, 2) + november_growth) / 12) / 2
+        november = 300 * (1 + november_growth)
+        december = november * (1 + december_growth)
+        self.assertAlmostEqual(result["sales_forecast"][0]["sales_amount"], float(november))
+        self.assertAlmostEqual(result["sales_forecast"][1]["sales_amount"], float(december))
+        self.assertEqual(result["sales_forecast"][0]["applied_seasonal_growth_percent"], 50)
+        self.assertEqual(result["sales_forecast"][1]["applied_seasonal_growth_percent"], -75)
+        self.assertTrue(result["sales_forecast"][1]["rolling_growth_inputs"][-1]["is_forecast"])
+        self.assertAlmostEqual(result["forecast_sales_total"], float(november + december))
+        self.assertAlmostEqual(result["annual_expected_sales"], float(1000 + november + december))
         self.assertEqual(result["warnings"], [])
 
     def test_new_actual_month_replaces_forecast_and_updates_next_month_anchor(self):
         periods = self.example() + reported_periods([(1405, 11, 1800, None)])
         result = calculate_growth(periods, {"month": 12, "day": 29})
         self.assertEqual(result["remaining_months"], 1)
-        self.assertEqual(result["sales_forecast"][0]["sales_amount"], 200)
-        self.assertEqual(result["annual_expected_sales"], 2000)
+        rate = (-Fraction(3, 4) + (-Fraction(3, 4) + Fraction(1, 2) + Fraction(1, 3) + Fraction(1, 2) + Fraction(1, 2)) / 12) / 2
+        self.assertAlmostEqual(result["sales_forecast"][0]["sales_amount"], float(800 * (1 + rate)))
+        self.assertAlmostEqual(result["annual_expected_sales"], float(1800 + 800 * (1 + rate)))
 
     def test_missing_last_month_prevents_partial_annual_total(self):
         periods = [row for row in self.example() if (row["year"], row["month"]) != (1404, 12)]
         result = calculate_growth(periods, {"month": 12, "day": 29})
-        self.assertEqual(len(result["sales_forecast"]), 1)
+        self.assertEqual(len(result["sales_forecast"]), 0)
         self.assertIsNone(result["annual_expected_sales"])
         self.assertIsNone(result["forecast_sales_total"])
-        self.assertEqual(result["forecast_issue_period"], "1405/12")
+        self.assertEqual(result["forecast_issue_period"], "1405/11")
         self.assertIn("missing_forecast_history", result["warnings"])
 
     def test_zero_prior_year_monthly_denominator_is_not_ignored(self):
@@ -179,7 +212,13 @@ class AnnualSalesForecastTests(unittest.TestCase):
                                    + [(1405, 1, 50, None)])
         result = calculate_growth(periods, {"month": 12, "day": 29})
         self.assertEqual(result["remaining_months"], 11)
-        self.assertEqual(result["annual_expected_sales"], 600)
+        rates, estimate, total = [Fraction(0)] * 11 + [-Fraction(1, 2)], Fraction(50), Fraction(50)
+        for _ in range(11):
+            weighted = sum(rates) / 24
+            estimate *= 1 + weighted
+            total += estimate
+            rates = rates[1:] + [weighted]
+        self.assertAlmostEqual(result["annual_expected_sales"], float(total))
 
     def test_non_calendar_fiscal_year_forecasts_across_farvardin_until_shahrivar(self):
         previous = [(1404, month, (month - 6) * 50, None) for month in range(7, 13)]
@@ -187,7 +226,13 @@ class AnnualSalesForecastTests(unittest.TestCase):
         current = [(1405, month, (month - 6) * 150, None) for month in range(7, 13)]
         result = calculate_growth(reported_periods(previous + current), {"month": 6, "day": 31})
         self.assertEqual(result["fiscal_year"], "1406/06/31")
-        self.assertEqual(result["annual_expected_sales"], 1800)
+        rates, estimate, total = [Fraction(0)] * 6 + [Fraction(1, 2)] + [Fraction(0)] * 5, Fraction(150), Fraction(900)
+        for _ in range(6):
+            weighted = sum(rates) / 24
+            estimate *= 1 + weighted
+            total += estimate
+            rates = rates[1:] + [weighted]
+        self.assertAlmostEqual(result["annual_expected_sales"], float(total))
         self.assertEqual([(row["year"], row["month"]) for row in result["sales_forecast"]], [(1406, month) for month in range(1, 7)])
 
 
@@ -211,7 +256,7 @@ class FiscalYearTransitionTests(unittest.TestCase):
         self.assertEqual(result["fiscal_ytd_sales"], 2200)
         self.assertEqual(result["previous_fiscal_ytd_sales"], 1100)
         self.assertEqual(result["cumulative_growth"], 100)
-        self.assertEqual(result["annual_expected_sales"], 2400)
+        self.assertAlmostEqual(result["annual_expected_sales"], 2200 + 200 * (1 + .5 / 24))
         self.assertEqual(result["warnings"], [])
 
     def test_incomplete_changed_year_window_does_not_use_shorter_old_cumulative_period(self):
@@ -233,6 +278,20 @@ class ExpectedEarningsTests(unittest.TestCase):
         result = calculate_expected_earnings(1234.56, 12.345, 9000)
         self.assertAlmostEqual(result["expected_net_profit"], 152.406432)
         self.assertAlmostEqual(result["expected_pe"], 59.05262581043824)
+
+    def test_ps_uses_unrounded_annual_sales_and_does_not_require_margin(self):
+        result = calculate_expected_earnings(1234.56, None, 9000)
+        self.assertAlmostEqual(result["expected_ps"], 9000 / 1234.56)
+        self.assertIsNone(result["expected_pe"])
+        self.assertIsNone(result["expected_net_profit"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_ps_reports_zero_missing_and_nonfinite_inputs(self):
+        for annual, market in ((None, 1000), (0, 1000), (1000, None), (1000, 0), (1e-308, 1e308)):
+            with self.subTest(annual=annual, market=market):
+                result = calculate_expected_earnings(annual, 20, market)
+                self.assertIsNone(result["expected_ps"])
+        self.assertIn("zero_expected_sales", calculate_expected_earnings(0, 20, 1000)["warnings"])
 
     def test_zero_margin_is_zero_profit_with_undefined_pe(self):
         result = calculate_expected_earnings(1000, 0, 2000)
@@ -287,6 +346,9 @@ class FakeClient:
         self.revenue["مقدار فروش"] = [{"yearNum": 1405, "monthNum": 2, "currentValue": 12, "prevValue": 10}]
         self.revenue["مقدار تولید"] = [{"yearNum": 1405, "monthNum": 2, "currentValue": 20, "prevValue": 15}]
 
+    def publish_correction(self):
+        self.announcements["Letters"][0]["TracingNo"] += 1
+
     def get(self, endpoint, params=None):
         self.calls.append((endpoint, params))
         if self.fail:
@@ -315,14 +377,75 @@ class MonthlyDatabaseTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.database = Path(self.directory.name) / "monthly_reports.db"
         self.client = FakeClient()
-        self.service = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1])
+        self.dollar_file = dollar_workbook(self.directory.name)
+        self.service = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1], dollar_file=self.dollar_file)
 
     def tearDown(self):
         self.directory.cleanup()
 
+    def test_editing_dollar_file_recalculates_all_valuations_without_fetching_reports(self):
+        self.service.refresh()
+        before = self.service.payload()
+        first = before["stocks"][0]
+        with self.service.connect() as connection:
+            raw_before = [tuple(row) for row in connection.execute("SELECT * FROM monthly_values ORDER BY metric,year,month")]
+        self.client.calls.clear()
+        workbook = load_workbook(self.dollar_file)
+        workbook.active.cell(row=4, column=7, value=20)  # Khordad 1405, the first forecast month.
+        workbook.save(self.dollar_file)
+        workbook.close()
+        after = self.service.payload()
+        updated = after["stocks"][0]
+        self.assertAlmostEqual(updated["annual_expected_sales"], first["annual_expected_sales"] + first["sales_forecast"][0]["sales_amount"])
+        self.assertAlmostEqual(updated["expected_net_profit"], updated["annual_expected_sales"] * .2)
+        self.assertAlmostEqual(updated["expected_pe"], updated["market_value"] / updated["expected_net_profit"])
+        self.assertAlmostEqual(updated["expected_ps"], updated["market_value"] / updated["annual_expected_sales"])
+        self.assertEqual(updated["updated_at"], first["updated_at"])
+        self.assertEqual(after["last_updated"], before["last_updated"])
+        self.assertNotEqual(updated["dollar_fingerprint"], first["dollar_fingerprint"])
+        self.assertEqual(self.client.calls, [])
+        with self.service.connect() as connection:
+            self.assertEqual(raw_before, [tuple(row) for row in connection.execute("SELECT * FROM monthly_values ORDER BY metric,year,month")])
+            stored = connection.execute("SELECT price,cell FROM monthly_dollar_rates WHERE year=1405 AND month=3").fetchone()
+            self.assertEqual(tuple(stored), (20, "G4"))
+        self.assertEqual(self.service.payload()["revision"], after["revision"])
+
+    def test_temporarily_unreadable_dollar_file_keeps_last_rates_with_a_visible_issue(self):
+        self.service.refresh()
+        original_bytes = self.dollar_file.read_bytes()
+        before = self.service.payload()["stocks"][0]
+        self.dollar_file.write_bytes(b"temporarily being saved")
+        payload = self.service.payload()
+        stale = payload["stocks"][0]
+        self.assertEqual(stale["annual_expected_sales"], before["annual_expected_sales"])
+        self.assertEqual(stale["updated_at"], before["updated_at"])
+        self.assertEqual(stale["dollar_fingerprint"], before["dollar_fingerprint"])
+        self.assertTrue(stale["dollar_file_error"])
+        self.assertTrue(any("Dollar.xlsx" in reason for issue in payload["issues"] for reason in issue["reasons"]))
+        self.dollar_file.write_bytes(original_bytes)
+        recovered = self.service.payload()["stocks"][0]
+        self.assertIsNone(recovered["dollar_file_error"])
+        self.assertEqual(recovered["annual_expected_sales"], before["annual_expected_sales"])
+
+    def test_missing_required_dollar_cell_shows_issue_instead_of_partial_forecast(self):
+        self.service.refresh()
+        workbook = load_workbook(self.dollar_file)
+        workbook.active.cell(row=5, column=7).value = None  # Tir 1405.
+        workbook.save(self.dollar_file)
+        workbook.close()
+        payload = self.service.payload()
+        row = payload["stocks"][0]
+        self.assertIsNone(row["annual_expected_sales"])
+        self.assertIsNone(row["expected_net_profit"])
+        self.assertIsNone(row["expected_pe"])
+        self.assertIsNone(row["expected_ps"])
+        self.assertEqual(row["forecast_input_period"], "1405/04")
+        self.assertIn("missing_dollar_rate", row["warnings"])
+        self.assertTrue(payload["issues"])
+
     def test_isolated_folad_scope_is_persistent_and_stores_all_source_metrics(self):
         self.service.refresh()
-        payload = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1]).payload()
+        payload = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1], dollar_file=self.dollar_file).payload()
         self.assertEqual(payload["count"], 1)
         self.assertEqual(payload["stocks"][0]["symbol"], "فولاد")
         self.assertEqual(payload["stocks"][0]["cumulative_growth"], 100)
@@ -347,6 +470,7 @@ class MonthlyDatabaseTests(unittest.TestCase):
     def test_new_and_revised_reports_upsert_without_losing_older_months(self):
         self.service.refresh()
         self.client.revenue = report([(1405, 2, 300, 150), (1405, 3, 400, 200)])
+        self.client.publish_correction()
         self.service.refresh()
         row = self.service.payload()["stocks"][0]
         self.assertEqual(row["report_month"], 3)
@@ -356,7 +480,7 @@ class MonthlyDatabaseTests(unittest.TestCase):
         self.assertEqual(row["sales_amount"], 100)
         with self.service.connect() as connection:
             count = connection.execute("SELECT count(*) FROM raw_responses").fetchone()[0]
-            self.assertEqual(count, 8)
+            self.assertEqual(count, 9)
         self.service.refresh()
         with self.service.connect() as connection:
             self.assertEqual(connection.execute("SELECT count(*) FROM raw_responses").fetchone()[0], count)
@@ -382,6 +506,58 @@ class MonthlyDatabaseTests(unittest.TestCase):
             self.assertTrue(self.service.start_refresh())
             self.assertFalse(self.service.start_refresh())
             thread.assert_called_once()
+
+    def test_missing_sales_for_one_symbol_does_not_stop_later_symbols_and_summary_survives_restart(self):
+        instruments = [*MONTHLY_REPORT_INSTRUMENTS, {"symbol": "عرضه", "company": "شرکت جدید", "isin": "IRO1TEST0001"}]
+        service = MonthlyReportsService(self.database, client=self.client, instruments=instruments, dollar_file=self.dollar_file)
+        order = [row["symbol"] for row in service.refresh_options()]
+        processed = []
+
+        def update(record, problems):
+            processed.append(record["symbol"])
+            if record["symbol"] == order[1]:
+                raise SourceError("Missing detailed cumulative sales")
+
+        with patch.object(service, "fetch_announcements", return_value=[]), patch.object(service, "refresh_one", side_effect=update):
+            service.refresh()
+        self.assertEqual(processed, order)
+        self.assertEqual(service.state["completed"], 3)
+        self.assertEqual(service.state["updated"], 2)
+        self.assertEqual(service.state["errors"], 1)
+        self.assertFalse(service.state["running"])
+        self.assertIsNone(service.state["fatal_error"])
+        reopened = MonthlyReportsService(self.database, client=self.client, instruments=instruments, dollar_file=self.dollar_file)
+        restored = reopened.payload()["refresh"]
+        self.assertEqual(restored["completed"], 3)
+        self.assertEqual(restored["updated"], 2)
+        self.assertEqual(restored["errors"], 1)
+        self.assertIsNone(restored["fatal_error"])
+
+    def test_provider_wide_access_or_quota_error_stops_with_an_explicit_fatal_state(self):
+        service = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS, dollar_file=self.dollar_file)
+        with patch.object(service, "fetch_announcements", side_effect=SourceError("Provider access blocked", stop_batch=True)), patch.object(
+            service, "refresh_one"
+        ) as update:
+            service.refresh()
+        update.assert_not_called()
+        self.assertEqual(service.state["total"], 2)
+        self.assertEqual(service.state["completed"], 1)
+        self.assertEqual(service.state["errors"], 1)
+        self.assertEqual(service.state["fatal_error"], "Provider access blocked")
+        self.assertFalse(service.state["running"])
+
+    def test_income_access_error_retains_its_batch_stop_flag(self):
+        original = self.client.get
+
+        def blocked_income(endpoint, params=None):
+            if endpoint == "/statements/income":
+                raise SourceError("Income access blocked", stop_batch=True)
+            return original(endpoint, params)
+
+        record = self.service.refresh_options()[0]
+        with patch.object(self.client, "get", side_effect=blocked_income), self.assertRaises(SourceError) as caught:
+            self.service.refresh_one(record)
+        self.assertTrue(caught.exception.stop_batch)
 
     def test_http_route_reads_cache_and_refresh_is_explicit(self):
         import app as stock_app
@@ -423,6 +599,53 @@ class MonthlyDatabaseTests(unittest.TestCase):
         self.assertEqual(payload["last_updated"], saved["last_updated"])
         self.assertEqual(payload["stocks"][0]["updated_at"], saved["stocks"][0]["updated_at"])
 
+    def test_normal_refresh_skips_unchanged_complete_reports_after_one_listing_request(self):
+        self.service.refresh()
+        before = self.service.payload()
+        self.client.calls.clear()
+        self.service.refresh()
+        after = self.service.payload()
+        self.assertEqual([path for path, _ in self.client.calls], ["/stockFilings"])
+        self.assertEqual(after["refresh"]["skipped"], 1)
+        self.assertEqual(after["refresh"]["updated"], 0)
+        self.assertEqual(after["refresh"]["completed"], 1)
+        self.assertEqual(after["stocks"][0]["updated_at"], before["stocks"][0]["updated_at"])
+        self.assertEqual(after["last_updated"], before["last_updated"])
+
+    def test_existing_complete_cache_bootstraps_checkpoint_without_a_full_redownload(self):
+        self.service.refresh()
+        before = self.service.payload()["stocks"][0]
+        with self.service.connect() as connection:
+            connection.execute("DELETE FROM report_download_checkpoints")
+        self.client.calls.clear()
+        reopened = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1], dollar_file=self.dollar_file)
+        reopened.refresh()
+        self.assertEqual([path for path, _ in self.client.calls], ["/stockFilings"])
+        self.assertEqual(reopened.state["skipped"], 1)
+        self.assertEqual(reopened.payload()["stocks"][0]["updated_at"], before["updated_at"])
+
+    def test_a_revision_triggers_one_download_then_is_skipped_when_seen_again(self):
+        self.service.refresh()
+        self.client.publish_correction()
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual(len(self.client.calls), 6)
+        self.assertEqual(self.service.state["updated"], 1)
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual([path for path, _ in self.client.calls], ["/stockFilings"])
+        self.assertEqual(self.service.state["skipped"], 1)
+
+    def test_incomplete_report_is_retried_without_requiring_another_announcement(self):
+        self.client.revenue = {}
+        self.service.refresh()
+        self.assertEqual(self.service.state["errors"], 1)
+        self.client.revenue = report([(1405, 1, 100, 50), (1405, 2, 200, 100)])
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual(len(self.client.calls), 6)
+        self.assertEqual(self.service.state["updated"], 1)
+
     def test_income_only_announcement_triggers_lookback_refresh_without_relabeling_monthly_report(self):
         self.service.refresh()
         saved = self.service.payload()["stocks"][0]["report_published_at"]
@@ -442,6 +665,7 @@ class MonthlyDatabaseTests(unittest.TestCase):
     def test_income_revisions_upsert_and_recompute_weighted_margin(self):
         self.service.refresh()
         self.client.income["items"][-1]["statementItems"][1]["valueOrigin"] = 600
+        self.client.publish_correction()
         self.service.refresh()
         row = self.service.payload()["stocks"][0]
         self.assertEqual(row["net_margin_latest"], 40)
@@ -450,24 +674,128 @@ class MonthlyDatabaseTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT count(*) FROM quarterly_income").fetchone()[0], 6)
             self.assertEqual(connection.execute("SELECT net_profit_ytd FROM quarterly_income WHERE year=1405 AND month=6").fetchone()[0], 600)
 
+    def test_income_history_request_and_persistence_include_gross_profit(self):
+        self.client.income = quarter_history([10] * 11 + [80])
+        self.service.refresh()
+        requests = [params for endpoint, params in self.client.calls if endpoint == "/statements/income"]
+        self.assertEqual(requests[0]["last_n"], 16)
+        with self.service.connect() as connection:
+            latest = connection.execute("SELECT gross_profit_ytd,net_profit_ytd FROM quarterly_income ORDER BY year DESC,month DESC LIMIT 1").fetchone()
+            self.assertEqual(tuple(latest), (120, 110))
+        row = self.service.payload()["stocks"][0]
+        self.assertEqual(row["net_margin_latest"], 30)
+        self.assertAlmostEqual(row["expected_net_profit"], row["annual_expected_sales"] * row["expected_net_margin"] / 100)
+        self.assertAlmostEqual(row["expected_pe"], row["market_value"] / row["expected_net_profit"])
+
+    def test_legacy_gross_profit_and_margin_are_migrated_locally_from_raw_statements(self):
+        self.client.income = quarter_history([10] * 11 + [80])
+        self.service.refresh()
+        before = self.service.payload()["stocks"][0]
+        with self.service.connect() as connection:
+            connection.execute("UPDATE quarterly_income SET gross_profit_ytd=NULL")
+            connection.execute("DELETE FROM metadata WHERE key='gross_profit_columns_version'")
+            connection.execute("UPDATE metadata SET value='old-version' WHERE key='calculation_version'")
+            source_before = [tuple(row) for row in connection.execute("SELECT raw_json,captured_at FROM quarterly_income ORDER BY year,month")]
+        self.client.calls.clear()
+        migrated = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1], dollar_file=self.dollar_file)
+        after = migrated.payload()["stocks"][0]
+        self.assertEqual(after["net_margin_adjustments"], before["net_margin_adjustments"])
+        self.assertEqual(after["updated_at"], before["updated_at"])
+        self.assertEqual(self.client.calls, [])
+        with migrated.connect() as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM quarterly_income WHERE gross_profit_ytd IS NOT NULL").fetchone()[0], 12)
+            self.assertEqual(source_before, [tuple(row) for row in connection.execute("SELECT raw_json,captured_at FROM quarterly_income ORDER BY year,month")])
+
+    def test_pending_history_fetches_only_income_on_unchanged_filings_then_skips(self):
+        full = quarter_history([10] * 11 + [80])
+        self.client.income = {"items": full["items"][-8:]}
+        self.service.refresh()
+        before = self.service.payload()["stocks"][0]
+        self.assertTrue(before["net_margin_history_missing"])
+        with self.service.connect() as connection:
+            # Simulate the cache made by the previous eight-period implementation.
+            connection.execute("DELETE FROM income_history_checks")
+            raw_before = [tuple(row) for row in connection.execute("SELECT * FROM monthly_values ORDER BY metric,year,month")]
+        self.client.income = full
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual([endpoint for endpoint, _ in self.client.calls], ["/stockFilings", "/statements/income"])
+        after = self.service.payload()["stocks"][0]
+        self.assertFalse(after["net_margin_history_missing"])
+        self.assertEqual(after["net_margin_latest"], 30)
+        self.assertEqual(after["report_date"], before["report_date"])
+        self.assertEqual(after["updated_at"], before["updated_at"])
+        with self.service.connect() as connection:
+            self.assertEqual(raw_before, [tuple(row) for row in connection.execute("SELECT * FROM monthly_values ORDER BY metric,year,month")])
+            self.assertEqual(connection.execute("SELECT count(*) FROM quarterly_income").fetchone()[0], 12)
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual([endpoint for endpoint, _ in self.client.calls], ["/stockFilings"])
+        self.assertEqual(self.service.state["skipped"], 1)
+
+    def test_short_source_history_retains_issue_without_repeated_downloads(self):
+        self.client.income = {"items": quarter_history([10] * 11 + [80])["items"][-8:]}
+        self.service.refresh()
+        row = self.service.payload()["stocks"][0]
+        self.assertTrue(row["net_margin_history_missing"])
+        self.assertTrue(any("۱۲ فصل" in reason for issue in self.service.payload()["issues"] for reason in issue["reasons"]))
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual([endpoint for endpoint, _ in self.client.calls], ["/stockFilings"])
+
+    def test_new_calculation_version_rechecks_previous_short_history_checkpoint(self):
+        full = quarter_history([10] * 11 + [80])
+        self.client.income = {"items": full["items"][-8:]}
+        self.service.refresh()
+        with self.service.connect() as connection:
+            connection.execute("UPDATE income_history_checks SET calculation_version='gross-outlier-margin-v9'")
+            connection.execute("UPDATE metadata SET value='gross-outlier-margin-v9' WHERE key='calculation_version'")
+        self.service = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1], dollar_file=self.dollar_file)
+        self.client.income = full
+        self.client.calls.clear()
+        self.service.refresh()
+        self.assertEqual([endpoint for endpoint, _ in self.client.calls], ["/stockFilings", "/statements/income"])
+        row = self.service.payload()["stocks"][0]
+        self.assertFalse(row["net_margin_history_missing"])
+        self.assertEqual(len(row["net_margin_reference_quarters"]), 12)
+        self.assertAlmostEqual(row["net_margin_twelve_quarter_average"], 190 / 12)
+        self.assertNotIn("net_margin_ten_quarter_average", row)
+
+    def test_new_income_revision_without_gross_does_not_mix_old_gross_profit(self):
+        self.client.income = quarter_history([10] * 11 + [80])
+        self.service.refresh()
+        latest = self.client.income["items"][-1]
+        latest["statementItems"] = [row for row in latest["statementItems"] if row["statementItemKey"] != 52]
+        latest["publishDate"] = "2026-12-27 12:00:00"
+        self.client.publish_correction()
+        self.service.refresh()
+        row = self.service.payload()["stocks"][0]
+        self.assertEqual(row["net_margin_latest"], 80)
+        self.assertTrue(row["net_margin_gross_missing"])
+        with self.service.connect() as connection:
+            self.assertIsNone(connection.execute("SELECT gross_profit_ytd FROM quarterly_income WHERE year=1405 AND month=12").fetchone()[0])
+
     def test_pe_matches_new_market_cap_and_preserves_cached_cap_when_source_has_zero(self):
         self.service.refresh()
         before = self.service.payload()["stocks"][0]
         self.assertAlmostEqual(before["expected_net_profit"], before["annual_expected_sales"] * .2)
         self.client.market_value *= 2
-        self.service.refresh()
+        self.service.refresh_one(self.service.refresh_options()[0])
         after = self.service.payload()["stocks"][0]
         self.assertEqual(after["market_value"], before["market_value"] * 2)
         self.assertAlmostEqual(after["expected_pe"], before["expected_pe"] * 2)
+        self.assertAlmostEqual(after["expected_ps"], before["expected_ps"] * 2)
         self.client.market_value = 0
-        self.service.refresh()
+        self.service.refresh_one(self.service.refresh_options()[0])
         cached = self.service.payload()["stocks"][0]
         self.assertEqual(cached["market_value"], after["market_value"])
         self.assertEqual(cached["expected_pe"], after["expected_pe"])
+        self.assertEqual(cached["expected_ps"], after["expected_ps"])
 
     def test_partial_income_response_preserves_previous_complete_statement(self):
         self.service.refresh()
         self.client.income["items"][-1]["statementItems"].pop()
+        self.client.publish_correction()
         self.service.refresh()
         payload = self.service.payload()
         self.assertEqual(payload["stocks"][0]["expected_net_margin"], 20)
@@ -498,6 +826,7 @@ class MonthlyDatabaseTests(unittest.TestCase):
         self.service.refresh()
         self.assertEqual(self.service.payload()["issues"], [])
         self.client.revenue = report([(1405, 4, 100, None)])
+        self.client.publish_correction()
         self.service.refresh()
         issue = self.service.payload()["issues"][0]
         self.assertEqual(issue["symbol"], "فولاد")
@@ -559,10 +888,11 @@ class MonthlyDatabaseTests(unittest.TestCase):
             connection.execute("UPDATE instruments SET summary_json=?", (json.dumps(old_summary),))
             connection.execute("DELETE FROM metadata WHERE key='calculation_version'")
         self.client.calls.clear()
-        migrated = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1])
+        migrated = MonthlyReportsService(self.database, client=self.client, instruments=MONTHLY_REPORT_INSTRUMENTS[:1], dollar_file=self.dollar_file)
         after = migrated.payload()
         self.assertEqual(after["stocks"][0]["cumulative_growth"], 100)
         self.assertEqual(after["stocks"][0]["monthly_growth"], 0)
+        self.assertAlmostEqual(after["stocks"][0]["expected_ps"], after["stocks"][0]["market_value"] / after["stocks"][0]["annual_expected_sales"])
         self.assertEqual(after["stocks"][0]["updated_at"], before["stocks"][0]["updated_at"])
         self.assertEqual(self.client.calls, [])
         with migrated.connect() as connection:
@@ -595,11 +925,181 @@ class MultiSymbolClient:
         return data
 
 
+class AutomaticReportUniverseTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.database = Path(self.directory.name) / "reports.db"
+        self.exclusions = Path(self.directory.name) / "exclusions.json"
+        self.exclusions.write_text("[]", encoding="utf-8")
+        self.dollar_file = dollar_workbook(self.directory.name)
+        self.initial = dict(MONTHLY_REPORT_INSTRUMENTS[0])
+        self.ipo = {"symbol": "عرضه", "company": "شرکت عرضه جدید", "isin": "IRO1TEST0001", "market_value": 1000000}
+        self.cached, self.live = [self.initial], [self.initial]
+        self.provider = Mock(side_effect=lambda refresh=False: self.live if refresh else self.cached)
+        self.service = self.new_service()
+
+    def new_service(self, industry_file=None):
+        return MonthlyReportsService(self.database, client=FakeClient(), instruments=[self.initial],
+                                     dollar_file=self.dollar_file, catalog_provider=self.provider,
+                                     excluded_symbols_file=self.exclusions, excluded_industries_file=industry_file)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_reads_cached_catalog_without_network_or_repeated_scans(self):
+        self.cached.append(self.ipo)
+        payload = self.service.payload()
+        self.assertEqual({row["symbol"] for row in payload["stocks"]}, {"فولاد", "عرضه"})
+        self.provider.assert_called_once_with(refresh=False)
+        self.assertFalse(payload["refresh"]["running"])
+        self.service.payload()
+        self.provider.assert_called_once()
+
+    def test_excluded_industries_block_current_and_future_listings_without_deleting_rows(self):
+        groups = ["بانکها و موسسات اعتباری", "بیمه وصندوق بازنشستگی به جزتامین اجتماعی",
+                  "شرکتهای چند رشته ای صنعتی", "انبوه سازی، املاک و مستغلات", "سرمایه گذاریها"]
+        self.initial["industry"] = "فلزات اساسی"
+        self.cached = [self.initial] + [{"symbol": f"گروه{index}", "company": "شرکت", "isin": f"IRO1TST{index:05d}",
+                                        "industry": group} for index, group in enumerate(groups)]
+        self.cached[1]["industry"] = "بانک‌ها و مؤسسات اعتباری"
+        self.live = list(self.cached)
+        path = Path(self.directory.name) / "industries.json"
+        path.write_text("[]", encoding="utf-8")
+        service = self.new_service(path)
+        self.assertEqual(service.payload()["count"], 6)
+        path.write_text(json.dumps(groups, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual([row["symbol"] for row in service.payload()["stocks"]], ["فولاد"])
+        self.live.append({**self.ipo, "industry": groups[0]})
+        with patch.object(service, "refresh_one") as update:
+            service.refresh()
+        self.assertEqual([call.args[0]["symbol"] for call in update.call_args_list], ["فولاد"])
+        with service.connect() as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM instruments").fetchone()[0], 7)
+            self.assertEqual(connection.execute("SELECT count(*) FROM instruments WHERE enabled=0").fetchone()[0], 6)
+        path.write_text("[]", encoding="utf-8")
+        self.assertEqual(service.payload()["count"], 7)
+
+    def test_industry_alias_and_last_valid_exclusions_survive_restart(self):
+        self.initial["industry"] = "فلزات اساسی"
+        self.ipo["industry"] = "بیمه وصندوق بازنشستگی به جزتامین اجتماعی"
+        self.cached.append(self.ipo)
+        path = Path(self.directory.name) / "industries.json"
+        path.write_text(json.dumps(["بیمه و صندوق بازنشستگی"], ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(self.new_service(path).payload()["count"], 1)
+        path.write_text("{", encoding="utf-8")
+        payload = self.new_service(path).payload()
+        self.assertEqual([row["symbol"] for row in payload["stocks"]], ["فولاد"])
+        self.assertTrue(payload["catalog_error"])
+
+    def test_unclassified_ipo_waits_for_industry_and_reclassification_reapplies_rules(self):
+        self.initial["industry"] = "فلزات اساسی"
+        self.cached.append(self.ipo)
+        self.live = list(self.cached)
+        path = Path(self.directory.name) / "industries.json"
+        path.write_text(json.dumps(["بانکها و موسسات اعتباری"], ensure_ascii=False), encoding="utf-8")
+        service = self.new_service(path)
+        self.assertEqual(service.payload()["count"], 1)
+        self.ipo["industry"] = "محصولات شیمیایی"
+        service.seed(refresh_catalog=True)
+        self.assertEqual(service.payload()["count"], 2)
+        self.ipo["industry"] = "بانکها و موسسات اعتباری"
+        service.seed(refresh_catalog=True)
+        self.assertEqual(service.payload()["count"], 1)
+
+    def test_industry_exclusion_is_not_lost_when_a_later_catalog_omits_the_symbol(self):
+        self.initial["industry"] = "فلزات اساسی"
+        self.ipo["industry"] = "بانکها و موسسات اعتباری"
+        self.cached.append(self.ipo)
+        path = Path(self.directory.name) / "industries.json"
+        path.write_text(json.dumps(["بانکها و موسسات اعتباری"], ensure_ascii=False), encoding="utf-8")
+        service = self.new_service(path)
+        self.assertEqual(service.payload()["count"], 1)
+        self.cached = [self.initial]
+        service.catalog_checked_at = None
+        self.assertEqual(service.payload()["count"], 1)
+        with service.connect() as connection:
+            self.assertEqual(connection.execute("SELECT enabled FROM instruments WHERE symbol='عرضه'").fetchone()[0], 0)
+
+    def test_bulk_market_cap_refresh_updates_ratios_while_unchanged_reports_are_skipped(self):
+        self.service.refresh()
+        before = self.service.payload()["stocks"][0]
+        self.live = [{**self.initial, "market_value": before["market_value"] * 2}]
+        self.service.client.calls.clear()
+        self.service.refresh()
+        after = self.service.payload()["stocks"][0]
+        self.assertEqual([path for path, _ in self.service.client.calls], ["/stockFilings"])
+        self.assertEqual(self.service.state["skipped"], 1)
+        self.assertEqual(after["market_value"], before["market_value"] * 2)
+        self.assertAlmostEqual(after["expected_pe"], before["expected_pe"] * 2)
+        self.assertAlmostEqual(after["expected_ps"], before["expected_ps"] * 2)
+        self.assertEqual(after["updated_at"], before["updated_at"])
+
+    def test_online_refresh_registers_ipo_and_fetches_it_in_the_same_batch(self):
+        self.assertEqual(self.service.payload()["count"], 1)
+        self.live = [self.initial, self.ipo]
+        with patch.object(self.service, "refresh_one") as fetch:
+            self.service.refresh()
+        self.assertEqual({call.args[0]["symbol"] for call in fetch.call_args_list}, {"فولاد", "عرضه"})
+        self.assertEqual(self.service.payload()["count"], 2)
+        self.assertEqual(sum(call.kwargs["refresh"] for call in self.provider.call_args_list), 1)
+        # A later stale catalogue or restart must not remove the newly seen IPO.
+        self.service.catalog_checked_at = None
+        self.assertEqual(self.service.payload()["count"], 2)
+        self.assertEqual(self.new_service().payload()["count"], 2)
+
+    def test_exclusions_change_display_and_refresh_without_deleting_history(self):
+        self.cached.append(self.ipo)
+        self.live = list(self.cached)
+        self.assertEqual(self.service.payload()["count"], 2)
+        self.exclusions.write_text(json.dumps(["عرضه"], ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(self.service.payload()["count"], 1)
+        with patch.object(self.service, "refresh_one") as fetch:
+            self.service.refresh()
+        self.assertEqual([call.args[0]["symbol"] for call in fetch.call_args_list], ["فولاد"])
+        with self.assertRaises(ValueError):
+            self.service.refresh_options(symbols=["عرضه"])
+        with self.service.connect() as connection:
+            self.assertEqual(connection.execute("SELECT enabled FROM instruments WHERE symbol='عرضه'").fetchone()[0], 0)
+        self.exclusions.write_text("[]", encoding="utf-8")
+        self.assertEqual(self.service.payload()["count"], 2)
+
+    def test_invalid_exclusion_file_preserves_last_saved_exclusions_after_restart(self):
+        self.cached.append(self.ipo)
+        self.exclusions.write_text(json.dumps(["عرضه"], ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(self.service.payload()["count"], 1)
+        self.exclusions.write_text("{", encoding="utf-8")
+        payload = self.new_service().payload()
+        self.assertEqual([row["symbol"] for row in payload["stocks"]], ["فولاد"])
+        self.assertTrue(payload["catalog_error"])
+
+    def test_failed_discovery_preserves_saved_symbols_and_reports_a_short_warning(self):
+        self.cached.append(self.ipo)
+        self.assertEqual(self.service.payload()["count"], 2)
+        self.provider.side_effect = OSError("offline")
+        with patch.object(self.service, "refresh_one") as fetch:
+            self.service.refresh()
+        payload = self.service.payload()
+        self.assertEqual(payload["count"], 2)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertTrue(payload["catalog_error"])
+        self.assertEqual(self.new_service().payload()["count"], 2)
+
+    def test_refresh_guard_defers_online_discovery_to_background_worker(self):
+        self.service.payload()
+        self.provider.reset_mock()
+        with patch("monthly_reports.threading.Thread") as worker:
+            self.assertTrue(self.service.start_refresh())
+            self.assertFalse(self.service.start_refresh())
+            worker.assert_called_once()
+        self.provider.assert_not_called()
+
+
 class MultiSymbolReportTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.client = MultiSymbolClient()
-        self.service = MonthlyReportsService(Path(self.directory.name) / "reports.db", client=self.client)
+        self.dollar_file = dollar_workbook(self.directory.name)
+        self.service = MonthlyReportsService(Path(self.directory.name) / "reports.db", client=self.client, dollar_file=self.dollar_file)
 
     def tearDown(self):
         self.directory.cleanup()
@@ -624,7 +1124,7 @@ class MultiSymbolReportTests(unittest.TestCase):
         self.service.refresh(symbols=["کچاد"])
         after = next(row for row in self.service.payload()["stocks"] if row["symbol"] == "فولاد")
         self.assertEqual(before, after)
-        self.assertEqual(len(self.client.calls), 6)
+        self.assertEqual(len(self.client.calls), 1)
         self.assertTrue(all(params.get("isin") == "IRO1CHML0001" or params.get("tickers_identity") == "IRO1CHML0001"
                             for _, params in self.client.calls))
 
@@ -637,7 +1137,8 @@ class MultiSymbolReportTests(unittest.TestCase):
         after = next(row for row in payload["stocks"] if row["symbol"] == "کچاد")
         self.assertEqual(after["expected_net_profit"], before["expected_net_profit"])
         self.assertEqual(after["status"], "stale")
-        self.assertEqual(payload["refresh"]["updated"], 1)
+        self.assertEqual(payload["refresh"]["updated"], 0)
+        self.assertEqual(payload["refresh"]["skipped"], 1)
         self.assertEqual(payload["refresh"]["errors"], 1)
 
 

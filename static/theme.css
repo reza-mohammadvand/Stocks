@@ -901,11 +901,22 @@
 }
 
 .dashboard-shell .option-burning-modal-card {
-    width: min(940px, 96vw);
+    width: min(1360px, calc(100vw - 48px));
 }
 
 .dashboard-shell .option-burning-modal-card .expectations-detail-table-wrap {
     margin-top: 18px;
+}
+
+.dashboard-shell .option-burning-table th,
+.dashboard-shell .option-burning-table td {
+    padding-inline: 10px;
+}
+
+.dashboard-shell .option-burning-table { table-layout: fixed; }
+.dashboard-shell .option-burning-table th {
+    min-width: 0;
+    white-space: normal;
 }
 
 .dashboard-shell .option-burning-search {

@@ -296,8 +296,8 @@ class StockSnapshotTests(unittest.TestCase):
                     expected in {"sell_queue", "sell_queue_neutral"},
                 )
 
-        # Leveraged funds now trade in a ±6% range. Price-power classification
-        # consumes TSETMC's actual ceiling/floor and must accept those limits.
+        # Older leveraged-fund snapshots retain their actual ±6% boundaries.
+        # Price-power history must not replace them with today's ±8% limits.
         self.assertEqual(
             stock_app.stock_price_power_status({
                 "symbol": "اهرم",
@@ -308,6 +308,16 @@ class StockSnapshotTests(unittest.TestCase):
             }),
             "buy_queue_neutral",
         )
+
+        for percentage in (5, 8, 3, 2, 1, 10):
+            with self.subTest(daily_range=percentage):
+                upper, lower = 100 + percentage, 100 - percentage
+                for last, expected in ((upper, "buy_queue_neutral"), (lower, "sell_queue_neutral")):
+                    row = {"last_price": last, "closing_price": last,
+                           "daily_upper_price": upper, "daily_lower_price": lower}
+                    self.assertEqual(stock_app.stock_price_power_status(row), expected)
+                    self.assertEqual(stock_app.stock_strategy_buy_queue_state(row), last == upper)
+                    self.assertEqual(stock_app.stock_strategy_sell_queue_state(row), last == lower)
 
         # Observed intraday highs/lows are not queue boundaries.  Fazar on
         # 1405-08-23 traded only at the permitted floor, so its observed high

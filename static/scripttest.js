@@ -296,8 +296,9 @@ let marketExpectationsLoading = false;
 let marketExpectationsRefreshTimer = null;
 let expectationDetailRows = [];
 let expectationDetailSort = { key: null, direction: "asc" };
-const LEVERAGED_FUND_DAILY_RANGE_PERCENT = 6;
-const DEFAULT_OPTION_BURNING_RANGE_PERCENT = 3;
+const PRICE_LIMIT_RULES_EFFECTIVE_DATE = "2026-12-26";
+const LEVERAGED_FUND_DAILY_RANGE_PERCENT = 8;
+const DEFAULT_OPTION_BURNING_RANGE_PERCENT = 5;
 const LEVERAGED_FUND_OPTION_BASES = new Set([
     "اهرم",
     "بیدار",
@@ -6078,6 +6079,40 @@ function closePutOptionsSummary() {
     syncExpectationModalBodyState();
 }
 
+function optionBaseDailyRangePercent(base, asOf = marketExpectationsData?.generated_at) {
+    const positiveNumber = value => {
+        const number = value === null || value === "" ? NaN : Number(value);
+        return Number.isFinite(number) && number > 0 ? number : null;
+    };
+    if (Object.prototype.hasOwnProperty.call(base, "daily_range_percent")) {
+        return positiveNumber(base.daily_range_percent);
+    }
+    const reference = positiveNumber(base.yesterday_price);
+    const upper = positiveNumber(base.daily_upper_price);
+    const lower = positiveNumber(base.daily_lower_price);
+    if (reference !== null && upper !== null && lower !== null
+        && lower <= reference && reference <= upper && lower < upper) {
+        const percentage = Math.max(upper / reference - 1, 1 - lower / reference) * 100;
+        const nearest = Math.round(percentage);
+        return nearest > 0 && Math.abs(percentage - nearest) <= 0.05
+            ? nearest : Math.round(percentage * 10000) / 10000;
+    }
+    const board = normalizeSymbol(base.market_board || base.market_type).replace(/\s/g, "").toLowerCase();
+    if (board.includes("توافق") || board === "negotiated") return null;
+    const boards = { yellow: 3, "زرد": 3, "تابلوزرد": 3, orange: 2, "نارنجی": 2, "تابلونارنجی": 2,
+        red: 1, "قرمز": 1, "تابلوقرمز": 1 };
+    if (Object.prototype.hasOwnProperty.call(boards, board)) return boards[board];
+    const date = asOf ? new Date(asOf) : new Date();
+    const currentDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(Number.isFinite(date.getTime()) ? date : new Date());
+    const revisedRules = currentDate >= PRICE_LIMIT_RULES_EFFECTIVE_DATE;
+    const symbol = normalizeSymbol(base.base_symbol || base.symbol);
+    return LEVERAGED_FUND_OPTION_BASES.has(symbol)
+        ? (revisedRules ? LEVERAGED_FUND_DAILY_RANGE_PERCENT : 6)
+        : (revisedRules ? DEFAULT_OPTION_BURNING_RANGE_PERCENT : 3);
+}
+
 function buildOptionBurningRows(showAll = false) {
     const serverRows = showAll ? marketExpectationsData?.option_burning_all : marketExpectationsData?.option_burning;
     if (Array.isArray(serverRows)) {
@@ -6094,10 +6129,8 @@ function buildOptionBurningRows(showAll = false) {
 
     const rows = [];
     bases.forEach(base => {
-        const normalizedBase = normalizeSymbol(base.base_symbol);
-        const allowedRange = LEVERAGED_FUND_OPTION_BASES.has(normalizedBase)
-            ? LEVERAGED_FUND_DAILY_RANGE_PERCENT
-            : DEFAULT_OPTION_BURNING_RANGE_PERCENT;
+        const allowedRange = optionBaseDailyRangePercent(base);
+        if (allowedRange === null || allowedRange <= 0) return;
 
         (base.groups || []).forEach(group => {
             const calendarDaysRemaining = Number(group.days_remaining);
@@ -6156,10 +6189,22 @@ function renderOptionBurningSummary() {
     if (!modal || !table || !tbody) return;
 
     const showAll = modal.dataset.showAll === "true";
+    table.querySelector("[data-option-burning-cost]").hidden = !showAll;
+    const options = showAll ? currentCallOptions() : null;
     const queries = showAll ? parseOptionSymbolQueries(document.getElementById("option-burning-search").value) : [];
     const rows = buildOptionBurningRows(showAll).filter(option => !queries.length || queries.some(query =>
         [option.symbol, option.base_symbol].some(value => normalizeDashboardSearch(value).includes(query))
-    ));
+    )).map(option => {
+        if (!showAll) return option;
+        const source = options.get(normalizeSymbol(option.symbol));
+        const basePrice = coveredCallCostOverride
+            && normalizeSymbol(coveredCallCostOverride.symbol) === normalizeSymbol(option.base_symbol)
+            ? coveredCallCostOverride.price : source?.base_price;
+        return {
+            ...option,
+            costPercent: calculateCoveredCallValues(basePrice, option.best_buy_price, source?.strike).costPercent
+        };
+    });
     tbody.innerHTML = rows.length
         ? rows.map(option => `
             <tr>
@@ -6168,13 +6213,13 @@ function renderOptionBurningSummary() {
                 <td class="expectation-percent" data-sort-value="${option.option_burning_percentage}">${formatExpectationPercent(option.option_burning_percentage)}</td>
                 <td data-sort-value="${option.option_last_price ?? ""}">${formatExpectationNumber(option.option_last_price)}</td>
                 <td data-sort-value="${option.best_buy_price ?? ""}">${formatExpectationNumber(option.best_buy_price)}</td>
+                <td ${showAll ? "" : "hidden"} class="expectation-percent" data-sort-value="${option.costPercent ?? ""}">${formatExpectationPercent(option.costPercent)}</td>
                 <td data-sort-value="${option.status || ""}"><span class="expectation-option-status is-${String(option.status || "").toLowerCase()}">${option.status || "—"}</span></td>
                 <td class="expectation-percent" data-sort-value="${option.spread_percent ?? ""}">${formatExpectationPercent(option.spread_percent)}</td>
             </tr>`).join("")
-        : `<tr><td colspan="7" class="expectations-no-result">اختیاری مطابق شرایط محاسبه پیدا نشد.</td></tr>`;
+        : `<tr><td colspan="${showAll ? 8 : 7}" class="expectations-no-result">اختیاری مطابق شرایط محاسبه پیدا نشد.</td></tr>`;
 
     if (showAll) {
-        const options = currentCallOptions();
         for (const cell of tbody.querySelectorAll("tr td:first-child:not([colspan])")) {
             const symbol = cell.textContent.trim();
             appendOptionOrderBookLink(cell, symbol, options.get(normalizeSymbol(symbol))?.ins_code);

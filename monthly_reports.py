@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -15,6 +16,8 @@ import jdatetime
 import requests
 from bourseview_auth import BourseViewAuth, BourseViewAuthError
 from income_statement_metrics import MARGIN_WARNINGS, calculate_expected_net_margin, parse_income_statements
+from monthly_dollar_rates import DEFAULT_DOLLAR_FILE, DollarRateError, MonthlyDollarRateSource
+from monthly_sales_forecast import forecast_dollar_sales
 
 
 IRAN_TIMEZONE = timezone(timedelta(hours=3, minutes=30))
@@ -27,7 +30,7 @@ MONTHLY_REPORT_INSTRUMENTS = (
 )
 METRICS = {"مبلغ فروش": "sales_amount", "مقدار فروش": "sales_volume", "مقدار تولید": "production_volume"}
 MONTH_NAMES = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
-CALCULATION_VERSION = "reported-valuation-scope-v6"
+CALCULATION_VERSION = "gross-outlier-twelve-quarter-margin-v10"
 WARNING_MESSAGES = {
     **MARGIN_WARNINGS,
     "missing_previous_month": "مبلغ فروش ماه قبل موجود نیست.",
@@ -37,7 +40,8 @@ WARNING_MESSAGES = {
     "invalid_fiscal_comparison_base": "فروش دوره مشابه سال قبل صفر یا منفی است؛ رشد تجمعی قابل محاسبه نیست.",
     "no_report": "گزارش فروش معتبر دریافت نشده است.",
     "negative_monthly_difference": "در برخی ماه‌ها مبلغ تجمعی از ماه قبل کمتر است و تفاضل فروش ماهانه منفی می‌شود؛ دادهٔ تجمعی این ماه‌ها نیاز به بررسی دارد.",
-    "missing_forecast_history": "گزارش‌های لازم برای محاسبهٔ نسبت فروش ماه‌های باقی‌ماندهٔ سال مالی قبل کامل نیست.",
+    "missing_forecast_history": "تاریخچهٔ فروش مستقل لازم برای رشد دلاری ماه مشابه سال قبل یا میانگین رشد ۱۲ماهه کامل نیست.",
+    "missing_dollar_rate": "قیمت دلار یکی از ماه‌های لازم در فایل Dollar.xlsx خالی، نامعتبر یا ناموجود است.",
     "missing_forecast_anchor": "فروش مستقل آخرین ماه برای شروع برآورد سالیانه قابل محاسبه نیست.",
     "invalid_forecast_base": "فروش ماه مبنای سال قبل صفر یا منفی است یا فروش ماه بعد منفی است؛ نسبت برآورد معتبر نیست.",
     "invalid_forecast_value": "مقدار برآورد سالیانه معتبر نیست.",
@@ -45,12 +49,28 @@ WARNING_MESSAGES = {
     "invalid_expected_profit": "حاصل محاسبهٔ سود خالص انتظاری معتبر نیست.",
     "invalid_expected_pe_market_value": "ارزش بازار معتبر برای محاسبهٔ P/E انتظاری موجود نیست.",
     "invalid_expected_pe": "حاصل محاسبهٔ P/E انتظاری معتبر نیست.",
+    "zero_expected_sales": "فروش سالیانه انتظاری صفر است؛ P/S انتظاری قابل محاسبه نیست.",
+    "invalid_expected_ps_market_value": "ارزش بازار معتبر برای محاسبهٔ P/S انتظاری موجود نیست.",
+    "invalid_expected_ps": "حاصل محاسبهٔ P/S انتظاری معتبر نیست.",
     "incomplete_fiscal_comparison": "تاریخچهٔ فروش ماهانه برای دورهٔ مشابه با طول یکسان پس از تغییر سال مالی کامل نیست.",
 }
 
 
 def normalize_symbol(value):
     return re.sub(r"[\s\u200c\u200f]+", "", str(value or "").translate(str.maketrans("يك", "یک")))
+
+
+def normalize_report_industry(value):
+    text = normalize_symbol(value).translate(str.maketrans({"أ": "ا", "إ": "ا", "ؤ": "و", "ئ": "ی"}))
+    key = re.sub(r"[\W_]+", "", text).lower()
+    aliases = {
+        "بیمهوصندوقبازنشستگی": "بیمهوصندوقبازنشستگیبهجزتامیناجتماعی",
+        "شرکتهایسرمایهگذاری": "سرمایهگذاریها",
+        "شرکتسرمایهگذاری": "سرمایهگذاریها",
+        "هلدینگها": "شرکتهایچندرشتهایصنعتی",
+        "هلدینگ": "شرکتهایچندرشتهایصنعتی",
+    }
+    return aliases.get(key, key)
 
 
 def latin_digits(value):
@@ -120,6 +140,20 @@ def parse_income_announcements(payload, symbol):
         if published:
             result.append({"kind": "income", "published_at": published.isoformat(), "raw": row})
     return result
+
+
+def announcement_fingerprints(reports):
+    """Stable filing identities include corrections and income-statement releases."""
+    identities = set()
+    for report in reports:
+        raw = report.get("raw") or {}
+        identity = {"kind": report.get("kind", "monthly"),
+                    "id": report.get("tracing_no") or raw.get("TracingNo") or raw.get("no"),
+                    "published_at": report.get("published_at"), "period_end": report.get("period_end"),
+                    "title": latin_digits(raw.get("Title") or raw.get("title")).strip(),
+                    "url": raw.get("Url") or raw.get("url")}
+        identities.add(hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest())
+    return identities
 
 
 def now_iso():
@@ -225,7 +259,7 @@ def parse_report_cumulative_sales(payload):
     return [point for _, point in periods.values()]
 
 
-def calculate_growth(periods, fiscal):
+def calculate_growth(periods, fiscal, dollar_rates=None):
     sales = {(int(row["year"]), int(row["month"])): row for row in periods
              if row["metric"] == "report_cumulative_sales"}
     available = [key for key, row in sales.items() if number(row["value"]) is not None]
@@ -332,52 +366,31 @@ def calculate_growth(periods, fiscal):
         result["warnings"].append("negative_monthly_difference")
     last_index = month_index(year, month)
     end_index = month_index(end_year, end_month)
-    result["remaining_months"] = end_index - last_index
-    if end_index == last_index:
-        result.update(annual_expected_sales=result["fiscal_ytd_sales"], forecast_sales_total=0)
-    elif latest is None:
-        result["warnings"].append("missing_forecast_anchor")
-    elif latest < 0:
-        result["warnings"].append("invalid_forecast_base")
-    else:
-        estimate = latest
-        for index in range(last_index + 1, end_index + 1):
-            forecast_year, forecast_month = month_key(index)
-            prior_current = monthly_at(forecast_year, forecast_month, prior=True)
-            prior_previous = monthly_at(*month_key(index - 1), prior=True)
-            issue = None
-            if prior_current is None or prior_previous is None:
-                issue = "missing_forecast_history"
-            elif prior_previous <= 0 or prior_current < 0:
-                issue = "invalid_forecast_base"
-            if issue:
-                result["warnings"].append(issue)
-                result["forecast_issue_period"] = f"{forecast_year:04d}/{forecast_month:02d}"
-                break
-            factor = prior_current / prior_previous
-            estimate *= factor
-            if not math.isfinite(estimate):
-                result["warnings"].append("invalid_forecast_value")
-                result["forecast_issue_period"] = f"{forecast_year:04d}/{forecast_month:02d}"
-                break
-            result["sales_forecast"].append({
-                "year": forecast_year, "month": forecast_month,
-                "previous_year_sales": prior_current, "previous_year_previous_month_sales": prior_previous,
-                "growth_factor": factor, "sales_amount": estimate,
-            })
-        if len(result["sales_forecast"]) == result["remaining_months"]:
-            forecast_total = math.fsum(point["sales_amount"] for point in result["sales_forecast"])
-            annual_total = result["fiscal_ytd_sales"] + forecast_total
-            if math.isfinite(annual_total):
-                result.update(annual_expected_sales=annual_total, forecast_sales_total=forecast_total)
-            else:
-                result["warnings"].append("invalid_forecast_value")
+    def historical_monthly_sales(period_year, period_month):
+        value = monthly_at(period_year, period_month)
+        return value if value is not None else monthly_at(period_year + 1, period_month, prior=True)
+
+    forecast = forecast_dollar_sales(last_index, end_index, latest, result["fiscal_ytd_sales"],
+                                     historical_monthly_sales, dollar_rates or {})
+    result["warnings"].extend(forecast.pop("warnings"))
+    result.update(forecast)
     return result
 
 
 def calculate_expected_earnings(annual_sales, net_margin_percent, market_value):
-    result = {"expected_net_profit": None, "expected_pe": None, "warnings": []}
+    result = {"expected_net_profit": None, "expected_pe": None, "expected_ps": None, "warnings": []}
     sales, margin, market = number(annual_sales), number(net_margin_percent), number(market_value)
+    if sales is not None:
+        if sales == 0:
+            result["warnings"].append("zero_expected_sales")
+        elif market is None or market <= 0:
+            result["warnings"].append("invalid_expected_ps_market_value")
+        else:
+            ps = market / sales
+            if math.isfinite(ps):
+                result["expected_ps"] = ps
+            else:
+                result["warnings"].append("invalid_expected_ps")
     if sales is None or margin is None:
         return result
     profit = sales * (margin / 100)
@@ -398,8 +411,8 @@ def calculate_expected_earnings(annual_sales, net_margin_percent, market_value):
     return result
 
 
-def calculate_report_summary(periods, fiscal, income_records, market_value=None):
-    result = calculate_growth(periods, fiscal)
+def calculate_report_summary(periods, fiscal, income_records, market_value=None, dollar_rates=None):
+    result = calculate_growth(periods, fiscal, dollar_rates=dollar_rates)
     margin = calculate_expected_net_margin(income_records, fiscal)
     result["warnings"].extend(margin.pop("warnings"))
     result.update(margin)
@@ -462,16 +475,28 @@ class BourseViewMonthlyClient:
 
 
 class MonthlyReportsService:
-    def __init__(self, database_file, client=None, instruments=None):
+    def __init__(self, database_file, client=None, instruments=None, dollar_file=DEFAULT_DOLLAR_FILE,
+                 catalog_provider=None, excluded_symbols_file=None, excluded_industries_file=None):
         self.database_file = Path(database_file)
         self.client = client or BourseViewMonthlyClient()
         self.instruments = tuple(dict(row) for row in (MONTHLY_REPORT_INSTRUMENTS if instruments is None else instruments))
         self.symbols = tuple(normalize_symbol(row["symbol"]) for row in self.instruments)
         self.lock = threading.Lock()
-        self.db_lock = threading.Lock()
+        self.db_lock = threading.RLock()
+        self.dollar_source = MonthlyDollarRateSource(dollar_file)
+        self.catalog_provider = catalog_provider
+        self.catalog_rows = ()
+        self.catalog_checked_at = None
+        self.catalog_error = None
+        self.excluded_symbols_file = Path(excluded_symbols_file) if excluded_symbols_file else None
+        self.excluded_symbols = set()
+        self.exclusions_error = None
+        self.excluded_industries_file = Path(excluded_industries_file) if excluded_industries_file else None
+        self.excluded_industries = set()
+        self.industry_exclusions_error = None
         self.ready = False
         self.state = {"running": False, "total": 0, "completed": 0, "errors": 0, "error": None,
-                      "updated": 0, "skipped": 0, "days": 0}
+                      "updated": 0, "skipped": 0, "days": 0, "fatal_error": None}
 
     def initialize(self):
         with self.db_lock:
@@ -498,6 +523,20 @@ class MonthlyReportsService:
                         PRIMARY KEY(symbol, endpoint, fingerprint)
                     );
                     CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS report_download_checkpoints (
+                        symbol TEXT PRIMARY KEY, fingerprints_json TEXT NOT NULL,
+                        downloaded_at TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS income_history_checks (
+                        symbol TEXT PRIMARY KEY, latest_period TEXT NOT NULL,
+                        calculation_version TEXT NOT NULL, checked_at TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS monthly_dollar_rates (
+                        year INTEGER NOT NULL, month INTEGER NOT NULL, price REAL NOT NULL,
+                        source_file TEXT NOT NULL, sheet TEXT NOT NULL, cell TEXT NOT NULL,
+                        fingerprint TEXT NOT NULL, imported_at TEXT NOT NULL,
+                        PRIMARY KEY(year,month)
+                    );
                     CREATE TABLE IF NOT EXISTS report_announcements (
                         symbol TEXT NOT NULL, tracing_no TEXT NOT NULL, year INTEGER NOT NULL,
                         month INTEGER NOT NULL, period_end TEXT NOT NULL, published_at TEXT NOT NULL,
@@ -517,19 +556,36 @@ class MonthlyReportsService:
                     connection.execute("""UPDATE instruments SET updated_at=(
                         SELECT value FROM metadata WHERE key='last_successful_update')
                         WHERE symbol='فولاد' AND updated_at IS NULL AND summary_json!='{}'""")
-                version = connection.execute("SELECT value FROM metadata WHERE key='calculation_version'").fetchone()
-                if not version or version[0] != CALCULATION_VERSION:
-                    connection.row_factory = sqlite3.Row
-                    for record in connection.execute("SELECT symbol,fiscal_json,market_value FROM instruments WHERE summary_json!='{}'").fetchall():
-                        periods = [dict(row) for row in connection.execute("SELECT * FROM monthly_values WHERE symbol=?", (record["symbol"],))]
-                        fiscal = json.loads(record["fiscal_json"]) if record["fiscal_json"] else None
-                        income = [dict(row) for row in connection.execute("SELECT * FROM quarterly_income WHERE symbol=?", (record["symbol"],))]
-                        summary = calculate_report_summary(periods, fiscal, income, record["market_value"])
-                        connection.execute("UPDATE instruments SET summary_json=? WHERE symbol=?",
-                                           (json.dumps(summary, ensure_ascii=False), record["symbol"]))
-                    self.set_meta(connection, "calculation_version", CALCULATION_VERSION)
-                    connection.execute("""INSERT INTO metadata VALUES ('revision','1')
-                        ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1""")
+                if "enabled" not in columns:
+                    connection.execute("ALTER TABLE instruments ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+                if "industry" not in columns:
+                    connection.execute("ALTER TABLE instruments ADD COLUMN industry TEXT")
+                income_columns = {row[1] for row in connection.execute("PRAGMA table_info(quarterly_income)")}
+                if "gross_profit_ytd" not in income_columns:
+                    connection.execute("ALTER TABLE quarterly_income ADD COLUMN gross_profit_ytd REAL")
+                connection.row_factory = sqlite3.Row
+                gross_version = connection.execute("SELECT value FROM metadata WHERE key='gross_profit_columns_version'").fetchone()
+                if not gross_version:
+                    for row in connection.execute("SELECT symbol,year,month,raw_json FROM quarterly_income").fetchall():
+                        try:
+                            points = parse_income_statements({"items": [json.loads(row["raw_json"])]})
+                        except (ValueError, TypeError):
+                            continue
+                        if points:
+                            connection.execute("UPDATE quarterly_income SET gross_profit_ytd=? WHERE symbol=? AND year=? AND month=?",
+                                               (points[0]["gross_profit_ytd"], row["symbol"], row["year"], row["month"]))
+                    self.set_meta(connection, "gross_profit_columns_version", "1")
+                self._sync_dollar_data(connection)
+                saved_refresh = connection.execute("SELECT value FROM metadata WHERE key='last_refresh_result'").fetchone()
+                if saved_refresh and not self.state["running"]:
+                    try:
+                        saved = json.loads(saved_refresh[0])
+                        counters = ("total", "completed", "errors", "updated", "skipped", "days")
+                        if isinstance(saved, dict) and all(type(saved.get(key)) is int and saved[key] >= 0 for key in counters):
+                            self.state.update({key: saved[key] for key in counters})
+                            self.state.update(error=saved.get("error"), fatal_error=saved.get("fatal_error"), running=False)
+                    except (TypeError, ValueError):
+                        pass
             self.ready = True
 
     @contextmanager
@@ -543,6 +599,54 @@ class MonthlyReportsService:
     def set_meta(connection, key, value):
         connection.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES (?,?)", (key, str(value)))
 
+    def _sync_dollar_data(self, connection):
+        """Import edited inputs and recompute cached valuations without refetching reports."""
+        metadata = dict(connection.execute("SELECT key,value FROM metadata").fetchall())
+        try:
+            snapshot = self.dollar_source.read()
+            fingerprint, error = snapshot.fingerprint, ""
+        except DollarRateError as problem:
+            snapshot, error = None, str(problem)
+            fingerprint = "error:" + error
+        if metadata.get("dollar_input_signature") == fingerprint and metadata.get("calculation_version") == CALCULATION_VERSION:
+            return
+        imported_at = now_iso()
+        if snapshot:
+            connection.execute("DELETE FROM monthly_dollar_rates")
+            connection.executemany("INSERT INTO monthly_dollar_rates VALUES (?,?,?,?,?,?,?,?)", [
+                (year, month, price, snapshot.source_file, snapshot.source_cells[(year, month)]["sheet"],
+                 snapshot.source_cells[(year, month)]["cell"], fingerprint, imported_at)
+                for (year, month), price in snapshot.rates.items()
+            ])
+            self.set_meta(connection, "dollar_fingerprint", fingerprint)
+            self.set_meta(connection, "dollar_imported_at", imported_at)
+        for key, value in (("dollar_input_signature", fingerprint), ("dollar_file_error", error),
+                           ("calculation_version", CALCULATION_VERSION)):
+            self.set_meta(connection, key, value)
+        for record in connection.execute("SELECT symbol,fiscal_json,market_value FROM instruments WHERE summary_json!='{}'").fetchall():
+            periods = [dict(row) for row in connection.execute("SELECT * FROM monthly_values WHERE symbol=?", (record["symbol"],))]
+            fiscal = json.loads(record["fiscal_json"]) if record["fiscal_json"] else None
+            income = [dict(row) for row in connection.execute("SELECT * FROM quarterly_income WHERE symbol=?", (record["symbol"],))]
+            summary = self._calculate_summary(connection, periods, fiscal, income, record["market_value"])
+            connection.execute("UPDATE instruments SET summary_json=? WHERE symbol=?",
+                               (json.dumps(summary, ensure_ascii=False, allow_nan=False), record["symbol"]))
+        connection.execute("""INSERT INTO metadata VALUES ('revision','1')
+            ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1""")
+
+    def sync_dollar_data(self):
+        with self.db_lock, self.connect() as connection:
+            self._sync_dollar_data(connection)
+
+    @staticmethod
+    def _calculate_summary(connection, periods, fiscal, income, market_value):
+        rates = {(row["year"], row["month"]): row["price"] for row in connection.execute("SELECT year,month,price FROM monthly_dollar_rates")}
+        metadata = dict(connection.execute("SELECT key,value FROM metadata").fetchall())
+        result = calculate_report_summary(periods, fiscal, income, market_value, dollar_rates=rates)
+        result["dollar_fingerprint"] = metadata.get("dollar_fingerprint")
+        result["dollar_file_error"] = metadata.get("dollar_file_error") or None
+        result["dollar_source_file"] = "Dollar.xlsx"
+        return result
+
     @staticmethod
     def save_raw(connection, symbol, endpoint, payload, captured_at):
         text = json.dumps(payload, ensure_ascii=False, sort_keys=True, allow_nan=False)
@@ -551,20 +655,126 @@ class MonthlyReportsService:
             ON CONFLICT(symbol,endpoint,fingerprint) DO UPDATE SET last_seen=excluded.last_seen""",
                            (symbol, endpoint, fingerprint, text, captured_at, captured_at))
 
-    def seed(self):
+    def seed(self, refresh_catalog=False):
+        if self.catalog_provider and (refresh_catalog or self.catalog_checked_at is None
+                                      or time.monotonic() - self.catalog_checked_at >= 60):
+            try:
+                candidates = self.catalog_provider(refresh=refresh_catalog)
+                if not isinstance(candidates, (list, tuple)):
+                    raise ValueError("ساختار فهرست نمادها معتبر نیست.")
+                valid = []
+                for item in candidates:
+                    if not isinstance(item, dict):
+                        raise ValueError("مشخصات نماد معتبر نیست.")
+                    symbol = normalize_symbol(item.get("symbol"))
+                    isin = str(item.get("isin") or "").strip().upper()
+                    if not symbol or not re.fullmatch(r"IR[A-Z0-9]{10}", isin):
+                        continue
+                    valid.append({**item, "isin": isin})
+                if refresh_catalog and not valid:
+                    raise ValueError("فهرست آنلاین نمادها خالی است.")
+                self.catalog_rows = tuple(valid)
+                if refresh_catalog:
+                    self.catalog_error = None
+            except Exception:
+                self.catalog_error = "دریافت فهرست جدید نمادها ناموفق بود؛ فهرست ذخیره‌شده حفظ شد."
+            self.catalog_checked_at = time.monotonic()
+        if self.excluded_symbols_file:
+            try:
+                exclusions = json.loads(self.excluded_symbols_file.read_text(encoding="utf-8-sig"))
+                if not isinstance(exclusions, list) or any(not isinstance(value, str) for value in exclusions):
+                    raise ValueError("فهرست استثناها باید آرایه‌ای از نام نمادها باشد.")
+                self.excluded_symbols = {normalize_symbol(value) for value in exclusions if normalize_symbol(value)}
+                self.exclusions_error = None
+            except (OSError, ValueError):
+                self.exclusions_error = "فایل استثناهای گزارش ماهیانه معتبر نیست؛ آخرین فهرست معتبر حفظ شد."
+        if self.excluded_industries_file:
+            try:
+                excluded = json.loads(self.excluded_industries_file.read_text(encoding="utf-8-sig"))
+                if not isinstance(excluded, list) or any(not isinstance(value, str) for value in excluded):
+                    raise ValueError("فهرست صنایع مستثنا معتبر نیست.")
+                self.excluded_industries = {normalize_report_industry(value) for value in excluded if normalize_report_industry(value)}
+                self.industry_exclusions_error = None
+            except (OSError, ValueError):
+                self.industry_exclusions_error = "فایل صنایع مستثنای گزارش ماهیانه معتبر نیست؛ آخرین فهرست معتبر حفظ شد."
+        records = {normalize_symbol(row["symbol"]): row for row in (*self.instruments, *self.catalog_rows)}
+        identity = [(symbol, row["symbol"], row.get("company"), row["isin"], row.get("industry")) for symbol, row in sorted(records.items())]
         with self.connect() as connection:
-            for record in self.instruments:
-                connection.execute("""INSERT OR IGNORE INTO instruments
-                    (symbol,display_symbol,company,isin,kind) VALUES (?,?,?,?,?)""",
-                                   (normalize_symbol(record["symbol"]), record["symbol"], record["company"], record["isin"], "CommonStock"))
+            if self.exclusions_error:
+                saved = connection.execute("SELECT value FROM metadata WHERE key='report_excluded_symbols'").fetchone()
+                if saved:
+                    self.excluded_symbols = set(json.loads(saved[0]))
+            else:
+                self.set_meta(connection, "report_excluded_symbols", json.dumps(sorted(self.excluded_symbols), ensure_ascii=False))
+            if self.industry_exclusions_error:
+                saved = connection.execute("SELECT value FROM metadata WHERE key='report_excluded_industries'").fetchone()
+                if saved:
+                    self.excluded_industries = set(json.loads(saved[0]))
+            else:
+                self.set_meta(connection, "report_excluded_industries", json.dumps(sorted(self.excluded_industries), ensure_ascii=False))
+            signature = hashlib.sha256(json.dumps([identity, sorted(self.excluded_symbols), sorted(self.excluded_industries)], ensure_ascii=False).encode()).hexdigest()
+            old = connection.execute("SELECT value FROM metadata WHERE key='catalog_signature'").fetchone()
+            if old and old[0] == signature:
+                if refresh_catalog and self.catalog_provider and not self.catalog_error:
+                    self._sync_catalog_market_values(connection, records)
+                return
+            for symbol, record in records.items():
+                connection.execute("""INSERT INTO instruments
+                    (symbol,display_symbol,company,isin,kind,market_value,industry) VALUES (?,?,?,?,?,?,?)
+                    ON CONFLICT(symbol) DO UPDATE SET display_symbol=excluded.display_symbol,
+                    company=COALESCE(instruments.company,excluded.company),isin=excluded.isin,
+                    industry=COALESCE(NULLIF(excluded.industry,''),instruments.industry)""",
+                                   (symbol, record["symbol"], record.get("company"), record["isin"], "CommonStock", number(record.get("market_value")), record.get("industry")))
+            connection.execute("UPDATE instruments SET enabled=1")
+            disabled = set(self.excluded_symbols)
+            for row in connection.execute("SELECT symbol,industry FROM instruments"):
+                industry = normalize_report_industry(row["industry"])
+                if industry in self.excluded_industries or (self.catalog_provider and self.excluded_industries and not industry):
+                    disabled.add(row["symbol"])
+            connection.executemany("UPDATE instruments SET enabled=0 WHERE symbol=?", [(symbol,) for symbol in disabled])
+            self.set_meta(connection, "catalog_signature", signature)
+            if refresh_catalog and self.catalog_provider and not self.catalog_error:
+                self._sync_catalog_market_values(connection, records)
+            connection.execute("""INSERT INTO metadata VALUES ('revision','1')
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1""")
+
+    @staticmethod
+    def _sync_catalog_market_values(connection, records):
+        """A bulk quote update keeps valuations current without refetching reports."""
+        changed = False
+        for symbol, source in records.items():
+            value = number(source.get("market_value"))
+            if value is None or value <= 0:
+                continue
+            row = connection.execute("SELECT market_value,summary_json FROM instruments WHERE symbol=?", (symbol,)).fetchone()
+            if not row or row["market_value"] == value:
+                continue
+            summary = json.loads(row["summary_json"])
+            if summary:
+                earnings = calculate_expected_earnings(summary.get("annual_expected_sales"), summary.get("expected_net_margin"), value)
+                warnings = earnings.pop("warnings")
+                summary["warnings"] = [code for code in summary.get("warnings", [])
+                                       if code not in {"zero_expected_profit", "invalid_expected_profit", "invalid_expected_pe_market_value",
+                                                       "invalid_expected_pe", "zero_expected_sales", "invalid_expected_ps_market_value", "invalid_expected_ps"}]
+                summary["warnings"].extend(warnings)
+                summary.update(earnings)
+            connection.execute("UPDATE instruments SET market_value=?,summary_json=? WHERE symbol=?",
+                               (value, json.dumps(summary, ensure_ascii=False, allow_nan=False), symbol))
+            changed = True
+        if changed:
+            connection.execute("""INSERT INTO metadata VALUES ('revision','1')
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1""")
 
     def read_instruments(self, connection):
+        if self.catalog_provider:
+            return [dict(row) for row in connection.execute("SELECT * FROM instruments WHERE enabled=1 ORDER BY market_value DESC,symbol")]
         placeholders = ",".join("?" for _ in self.symbols)
         return [dict(row) for row in connection.execute(
-            f"SELECT * FROM instruments WHERE symbol IN ({placeholders}) ORDER BY market_value DESC,symbol", self.symbols)]
+            f"SELECT * FROM instruments WHERE enabled=1 AND symbol IN ({placeholders}) ORDER BY market_value DESC,symbol", self.symbols)]
 
     def payload(self):
         self.seed()
+        self.sync_dollar_data()
         # Snapshot running status first: if a worker finishes during the read,
         # the caller will poll once more rather than stopping on an older row.
         with self.lock:
@@ -581,6 +791,7 @@ class MonthlyReportsService:
                                 and item["year"] == summary.get("report_year")
                                 and item["month"] == summary.get("report_month")), {})
             row = {**summary, "symbol": record["display_symbol"], "company": record["company"],
+                         "industry": record["industry"],
                          "market_value": record["market_value"], "isin": record["isin"],
                          "status": record["status"], "error": record["error"], "checked_at": record["checked_at"],
                          "updated_at": record["updated_at"], "report_date": publication.get("period_end"),
@@ -593,7 +804,7 @@ class MonthlyReportsService:
                   "cumulative_growth": "رشد تجمعی مبلغ فروش", "monthly_growth": "رشد ماهیانه مبلغ فروش",
                   "annual_expected_sales": "مبلغ فروش سالیانه انتظاری",
                   "expected_net_margin": "حاشیه سود انتظاری",
-                  "expected_net_profit": "سود خالص", "expected_pe": "P/E انتظاری",
+                  "expected_net_profit": "سود خالص", "expected_pe": "P/E انتظاری", "expected_ps": "P/S انتظاری",
                   "report_period": "ماه آخرین گزارش",
                   "updated_at": "آخرین بروزرسانی نماد"}
         issues = []
@@ -602,6 +813,10 @@ class MonthlyReportsService:
             reasons = [WARNING_MESSAGES[code] for code in row.get("warnings", []) if code in WARNING_MESSAGES]
             if row.get("forecast_issue_period"):
                 reasons.append("نخستین ماه با دادهٔ نامعتبر برای برآورد: " + row["forecast_issue_period"])
+            if row.get("forecast_input_period"):
+                reasons.append("ماه دادهٔ ورودی ناقص یا نامعتبر: " + row["forecast_input_period"])
+            if row.get("dollar_file_error"):
+                reasons.append(row["dollar_file_error"])
             if row.get("net_margin_issue"):
                 reasons.append(row["net_margin_issue"])
             if row["error"]:
@@ -616,6 +831,7 @@ class MonthlyReportsService:
         return {"stocks": rows, "count": len(rows), "last_updated": metadata.get("last_successful_update"),
                 "last_attempt": metadata.get("last_attempt"), "initialized": metadata.get("initialized") == "1",
                 "revision": metadata.get("revision", "0"), "refresh": state, "issues": issues,
+                "catalog_error": self.exclusions_error or self.industry_exclusions_error or self.catalog_error,
                 "current_report_period": f"{today.year:04d}/{today.month:02d}",
                 "current_month_label": f"{MONTH_NAMES[today.month - 1]} {today.year}",
                 "expected_report_period": f"{expected_year:04d}/{expected_month:02d}",
@@ -640,7 +856,7 @@ class MonthlyReportsService:
             if self.state["running"]:
                 return False
             self.state.update(running=True, completed=0, total=len(records), errors=0, error=None,
-                              days=days, updated=0, skipped=0)
+                              days=days, updated=0, skipped=0, fatal_error=None)
         threading.Thread(target=self.refresh, kwargs={"days": days, "symbols": symbols},
                          name="monthly-reports-refresh", daemon=True).start()
         return True
@@ -654,6 +870,38 @@ class MonthlyReportsService:
                     published_at=excluded.published_at,raw_json=excluded.raw_json""",
                                    (symbol, report["tracing_no"], report["year"], report["month"],
                                     report["period_end"], report["published_at"], json.dumps(report["raw"], ensure_ascii=False)))
+
+    def report_download_checkpoint(self, record):
+        if record["status"] != "ready" or not record.get("updated_at"):
+            return None  # New or previously incomplete data must still be retried.
+        with self.connect() as connection:
+            saved = connection.execute("SELECT fingerprints_json FROM report_download_checkpoints WHERE symbol=?", (record["symbol"],)).fetchone()
+            if saved:
+                return set(json.loads(saved[0]))
+            # Bootstrap existing complete rows from filings captured before their
+            # successful download; today's newly probed filings are not a baseline.
+            candidates = connection.execute("""SELECT payload_json FROM raw_responses
+                WHERE symbol=? AND endpoint='/stockFilings?count=50' AND first_seen<=?
+                ORDER BY first_seen DESC""", (record["symbol"], record["updated_at"])).fetchall()
+            for candidate in candidates:
+                try:
+                    payload = json.loads(candidate[0])
+                    reports = parse_announcements(payload, record["symbol"]) + parse_income_announcements(payload, record["symbol"])
+                except (ValueError, SourceError):
+                    continue
+                if reports:
+                    fingerprints = announcement_fingerprints(reports)
+                    connection.execute("INSERT INTO report_download_checkpoints VALUES (?,?,?)",
+                                       (record["symbol"], json.dumps(sorted(fingerprints)), record["updated_at"]))
+                    return fingerprints
+        return None
+
+    def save_report_download_checkpoint(self, symbol, reports):
+        with self.connect() as connection:
+            old = connection.execute("SELECT fingerprints_json FROM report_download_checkpoints WHERE symbol=?", (symbol,)).fetchone()
+            fingerprints = announcement_fingerprints(reports) | (set(json.loads(old[0])) if old else set())
+            connection.execute("INSERT OR REPLACE INTO report_download_checkpoints VALUES (?,?,?)",
+                               (symbol, json.dumps(sorted(fingerprints)), now_iso()))
 
     def fetch_announcements(self, record, days, at):
         since = at - timedelta(days=days) if days else None
@@ -675,8 +923,9 @@ class MonthlyReportsService:
             covered = not since or (filing_dates and (len(filings) < 50 or min(filing_dates) <= since))
             if (reports or financial_reports) and covered:
                 return primary_matches
-        except SourceError:
-            pass
+        except SourceError as error:
+            if error.stop_batch:
+                raise
         from_date = jdatetime.date.fromgregorian(date=since.date()).strftime("%Y/%m/%d") if since else None
         page, found = 1, list(primary_matches)
         letter_type = 58
@@ -698,12 +947,86 @@ class MonthlyReportsService:
             # Normal refresh only needs the latest page. A lookback scans all
             # result pages and includes revisions of older reporting periods.
             if not days or page >= pages or not payload["Letters"]:
-                if days and letter_type == 58:
+                if letter_type == 58:
                     letter_type, page = 6, 1
                     continue
                 break
             page += 1
         return found
+
+    @staticmethod
+    def _store_income_points(connection, symbol, points, captured_at):
+        problems = []
+        for point in points:
+            previous = connection.execute("SELECT sales_ytd,net_profit_ytd FROM quarterly_income WHERE symbol=? AND year=? AND month=?",
+                                          (symbol, point["year"], point["month"])).fetchone()
+            if (previous and previous["sales_ytd"] is not None and previous["net_profit_ytd"] is not None
+                    and (point["sales_ytd"] is None or point["net_profit_ytd"] is None)):
+                problems.append("برخی ارقام صورت سود و زیان جدید ناقص‌اند؛ گزارش کامل قبلی حفظ شد.")
+                continue
+            connection.execute("""INSERT INTO quarterly_income
+                (symbol,year,month,period_end,fiscal_month,fiscal_year_changed,sales_ytd,net_profit_ytd,
+                 published_at,statement_key,raw_json,captured_at,gross_profit_ytd)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,year,month) DO UPDATE SET
+                period_end=excluded.period_end,fiscal_month=excluded.fiscal_month,
+                fiscal_year_changed=excluded.fiscal_year_changed,sales_ytd=excluded.sales_ytd,
+                net_profit_ytd=excluded.net_profit_ytd,gross_profit_ytd=excluded.gross_profit_ytd,
+                published_at=excluded.published_at,statement_key=excluded.statement_key,
+                raw_json=excluded.raw_json,captured_at=excluded.captured_at""",
+                               (symbol, point["year"], point["month"], point["period_end"], point["fiscal_month"],
+                                int(point["fiscal_year_changed"]), point["sales_ytd"], point["net_profit_ytd"],
+                                point["published_at"], point["statement_key"], json.dumps(point["raw"], ensure_ascii=False),
+                                captured_at, point.get("gross_profit_ytd")))
+        return problems
+
+    @staticmethod
+    def _mark_income_history_check(connection, symbol, summary):
+        quarters = summary.get("net_margin_quarters") or []
+        if quarters:
+            connection.execute("INSERT OR REPLACE INTO income_history_checks VALUES (?,?,?,?)",
+                               (symbol, quarters[-1]["period"], CALCULATION_VERSION, now_iso()))
+
+    def needs_income_history(self, record):
+        summary = json.loads(record["summary_json"])
+        if not (summary.get("net_margin_history_missing") or summary.get("net_margin_gross_missing")):
+            return False
+        quarters = summary.get("net_margin_quarters") or []
+        if not quarters:
+            return False
+        with self.connect() as connection:
+            checked = connection.execute("SELECT latest_period,calculation_version FROM income_history_checks WHERE symbol=?",
+                                         (record["symbol"],)).fetchone()
+        return not checked or checked["latest_period"] != quarters[-1]["period"] or checked["calculation_version"] != CALCULATION_VERSION
+
+    def refresh_margin_history(self, record):
+        """Fetch only the missing income history, keeping monthly reports intact."""
+        symbol, captured_at = record["symbol"], now_iso()
+        with self.connect() as connection:
+            cached = connection.execute("SELECT payload_json FROM raw_responses WHERE symbol=? AND endpoint='/stockInfo' ORDER BY last_seen DESC LIMIT 1",
+                                        (symbol,)).fetchone()
+        info = json.loads(cached[0]) if cached else self.client.get("/stockInfo", {"isin": record["isin"]})
+        exchange = ((info or {}).get("exchange") or {}).get("isin")
+        payload = self.client.get("/statements/income", {
+            "isin": record["isin"], "exchange_isin": exchange, "periodicity": "q", "last_n": 16,
+            "view_types": "origin", "scenarios": '["actual"]', "as_reported": "true", "currency": "IRR", "consolidated": "false"
+        })
+        points = parse_income_statements(payload)
+        if not points:
+            raise SourceError("تاریخچهٔ صورت سود و زیان برای بررسی حاشیه سود دریافت نشد.")
+        with self.connect() as connection:
+            self.save_raw(connection, symbol, "/statements/income?as_reported=true&consolidated=false", payload, captured_at)
+            problems = self._store_income_points(connection, symbol, points, captured_at)
+            if problems:
+                raise SourceError(" ".join(dict.fromkeys(problems)))
+            periods = [dict(row) for row in connection.execute("SELECT * FROM monthly_values WHERE symbol=?", (symbol,))]
+            income = [dict(row) for row in connection.execute("SELECT * FROM quarterly_income WHERE symbol=?", (symbol,))]
+            fiscal = json.loads(record["fiscal_json"]) if record["fiscal_json"] else None
+            summary = self._calculate_summary(connection, periods, fiscal, income, record["market_value"])
+            self._mark_income_history_check(connection, symbol, summary)
+            connection.execute("UPDATE instruments SET summary_json=?,checked_at=? WHERE symbol=?",
+                               (json.dumps(summary, ensure_ascii=False, allow_nan=False), captured_at, symbol))
+            connection.execute("""INSERT INTO metadata VALUES ('revision','1')
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1""")
 
     def refresh_one(self, record, initial_problems=None):
         symbol, isin, captured_at = record["symbol"], record["isin"], now_iso()
@@ -746,7 +1069,7 @@ class MonthlyReportsService:
             problems.append("اطلاعات شرکت از منبع دریافت نشد؛ اطلاعات قبلی حفظ شد.")
         income_points = []
         try:
-            income_params = {"isin": isin, "exchange_isin": exchange, "periodicity": "q", "last_n": 8,
+            income_params = {"isin": isin, "exchange_isin": exchange, "periodicity": "q", "last_n": 16,
                              "view_types": "origin", "scenarios": '["actual"]', "as_reported": "true",
                              "currency": "IRR", "consolidated": "false"}
             income = self.client.get("/statements/income", income_params)
@@ -756,6 +1079,8 @@ class MonthlyReportsService:
             if not income_points:
                 problems.append("صورت سود و زیان فصلی معتبر دریافت نشد.")
         except (SourceError, ValueError) as error:
+            if isinstance(error, SourceError) and error.stop_batch:
+                raise
             problems.append(str(error) if isinstance(error, SourceError) else "پاسخ صورت سود و زیان معتبر نیست.")
         parsed = parse_periods(revenue) if revenue is not None else []
         if report is not None:
@@ -777,22 +1102,7 @@ class MonthlyReportsService:
                     raw_json=excluded.raw_json,captured_at=excluded.captured_at""",
                                    (symbol, point["metric"], point["year"], point["month"], point["value"], point["prior_value"],
                                     json.dumps(point["raw"], ensure_ascii=False, allow_nan=False), captured_at))
-            for point in income_points:
-                previous = connection.execute("SELECT sales_ytd,net_profit_ytd FROM quarterly_income WHERE symbol=? AND year=? AND month=?",
-                                              (symbol, point["year"], point["month"])).fetchone()
-                if (previous and previous["sales_ytd"] is not None and previous["net_profit_ytd"] is not None
-                        and (point["sales_ytd"] is None or point["net_profit_ytd"] is None)):
-                    problems.append("برخی ارقام صورت سود و زیان جدید ناقص‌اند؛ گزارش کامل قبلی حفظ شد.")
-                    continue
-                connection.execute("""INSERT INTO quarterly_income VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(symbol,year,month) DO UPDATE SET
-                    period_end=excluded.period_end,fiscal_month=excluded.fiscal_month,
-                    fiscal_year_changed=excluded.fiscal_year_changed,sales_ytd=excluded.sales_ytd,
-                    net_profit_ytd=excluded.net_profit_ytd,published_at=excluded.published_at,
-                    statement_key=excluded.statement_key,raw_json=excluded.raw_json,captured_at=excluded.captured_at""",
-                                   (symbol, point["year"], point["month"], point["period_end"], point["fiscal_month"],
-                                    int(point["fiscal_year_changed"]), point["sales_ytd"], point["net_profit_ytd"],
-                                    point["published_at"], point["statement_key"], json.dumps(point["raw"], ensure_ascii=False), captured_at))
+            problems.extend(self._store_income_points(connection, symbol, income_points, captured_at))
             periods = [dict(row) for row in connection.execute("SELECT * FROM monthly_values WHERE symbol=?", (symbol,))]
             fiscal = fiscal_year_details(details) if details else None
             if fiscal is None and record["fiscal_json"]:
@@ -800,7 +1110,9 @@ class MonthlyReportsService:
             income_records = [dict(row) for row in connection.execute("SELECT * FROM quarterly_income WHERE symbol=?", (symbol,))]
             market_value = number((info or {}).get("marketCap"))
             effective_market_value = market_value if market_value is not None and market_value > 0 else record["market_value"]
-            summary = calculate_report_summary(periods, fiscal, income_records, effective_market_value)
+            summary = self._calculate_summary(connection, periods, fiscal, income_records, effective_market_value)
+            if income_points and not problems:
+                self._mark_income_history_check(connection, symbol, summary)
             newest_announcement = connection.execute("""SELECT year,month FROM report_announcements
                 WHERE symbol=? ORDER BY year DESC,month DESC LIMIT 1""", (symbol,)).fetchone()
             if newest_announcement and (not summary["report_year"] or
@@ -823,31 +1135,52 @@ class MonthlyReportsService:
         return True
 
     def refresh(self, days=0, symbols=None):
+        with self.lock:
+            self.state.update(running=True, completed=0, updated=0, skipped=0, errors=0,
+                              error=None, fatal_error=None, days=days)
         try:
+            self.sync_dollar_data()
+            self.seed(refresh_catalog=True)
             records = self.refresh_options(days, symbols)
             with self.lock:
-                self.state.update(total=len(records), completed=0, updated=0, skipped=0, errors=0, error=None, days=days)
+                self.state.update(total=len(records), completed=0, updated=0, skipped=0, errors=0, error=None, days=days, fatal_error=None)
             with self.connect() as connection:
                 self.set_meta(connection, "last_attempt", now_iso())
                 self.set_meta(connection, "initialized", 1)
             for record in records:
                 try:
+                    with self.connect() as connection:
+                        enabled = connection.execute("SELECT enabled FROM instruments WHERE symbol=?", (record["symbol"],)).fetchone()
+                    if not enabled or not enabled[0]:
+                        with self.lock:
+                            self.state["skipped"] += 1
+                        continue
                     at = datetime.now(IRAN_TIMEZONE)
                     problems = []
+                    checkpoint = self.report_download_checkpoint(record)
                     try:
                         reports = self.fetch_announcements(record, days, at)
                     except (SourceError, requests.RequestException) as error:
+                        if isinstance(error, SourceError) and error.stop_batch:
+                            raise
                         if days:
                             raise SourceError("بررسی تاریخ انتشار گزارش‌ها ناموفق بود؛ پوشش کامل بازهٔ انتخابی قابل تأیید نیست.") from error
                         reports = []
                         problems.append("تاریخ انتشار گزارش از منبع اطلاعیه‌ها دریافت نشد.")
-                    if days and not reports:
+                    unchanged = not problems and checkpoint is not None and not (announcement_fingerprints(reports) - checkpoint)
+                    if unchanged and self.needs_income_history(record):
+                        self.refresh_margin_history(record)
+                        with self.lock:
+                            self.state["updated"] += 1
+                    elif (days and not reports) or unchanged:
                         with self.connect() as connection:
                             connection.execute("UPDATE instruments SET checked_at=? WHERE symbol=?", (at.isoformat(), record["symbol"]))
                         with self.lock:
                             self.state["skipped"] += 1
                     else:
                         self.refresh_one(record, problems)
+                        if not problems:
+                            self.save_report_download_checkpoint(record["symbol"], reports)
                         with self.connect() as connection:
                             self.set_meta(connection, "last_successful_update", now_iso())
                         with self.lock:
@@ -860,13 +1193,24 @@ class MonthlyReportsService:
                     with self.lock:
                         self.state["errors"] += 1
                         self.state["error"] = message
+                        if isinstance(error, SourceError) and error.stop_batch:
+                            self.state["fatal_error"] = message
+                    if isinstance(error, SourceError) and error.stop_batch:
+                        break
                 finally:
                     with self.lock:
                         self.state["completed"] += 1
         except Exception as error:
             message = str(error) if isinstance(error, SourceError) else "بروزرسانی گزارش‌ها ناموفق بود."
             with self.lock:
-                self.state.update(errors=1, error=message)
+                self.state.update(errors=self.state["errors"] + 1, error=message, fatal_error=message)
         finally:
             with self.lock:
                 self.state.update(running=False)
+                finished = dict(self.state)
+            if self.ready:
+                try:
+                    with self.connect() as connection:
+                        self.set_meta(connection, "last_refresh_result", json.dumps(finished, ensure_ascii=False))
+                except (OSError, sqlite3.Error):
+                    logging.getLogger(__name__).exception("Could not persist monthly refresh counters")
